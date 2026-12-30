@@ -610,7 +610,7 @@ void pc5_console_run(const Pc5Console *config)
     {
         /* What an update left, before anything reads the app's files. */
         Pc5UpgradeConfig upgrade = { { NULL, NULL, NULL, NULL, NULL }, config->app, config->root, NULL, "/user", log_line, NULL };
-        pc5_upgrade_tidy(&upgrade, finished, sizeof(finished));
+        if (PC5_SELF_UPDATE) pc5_upgrade_tidy(&upgrade, finished, sizeof(finished));
     }
 
     frame = mmap(NULL, frame_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);

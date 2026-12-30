@@ -189,8 +189,10 @@ static int page_rows(const Pc5Settings *set, int page, int offer_update, Setting
         if (strcmp(set->startup_sound, "off")) rows[n++] = SR_STARTUP_VOLUME;
         rows[n++] = SR_KEEP_LOGS;
         rows[n++] = SR_PICTURES;
-        rows[n++] = SR_CHECK_ON_OPEN;
-        rows[n++] = SR_CHECK_NOW;
+        if (PC5_SELF_UPDATE) {
+            rows[n++] = SR_CHECK_ON_OPEN;
+            rows[n++] = SR_CHECK_NOW;
+        }
         if (offer_update) rows[n++] = SR_UPDATE_NOW;
         rows[n++] = SR_KEYBOARD;
         rows[n++] = SR_LANGUAGE;
@@ -1310,7 +1312,8 @@ Pc5Ui *pc5_ui_create(const Pc5UiConfig *config, const Pc5Platform *platform)
     pc5_update_track(ui->settings.test_versions);
     language_apply(ui);
     make_backdrop(ui);
-    pc5_update_load(ui->root, &ui->update);
+    /* The saved answer is in the folder public PC5 shares. */
+    if (PC5_SELF_UPDATE) pc5_update_load(ui->root, &ui->update);
     return ui;
 }
 
@@ -3647,7 +3650,7 @@ static void cleanup_open(Pc5Ui *ui)
 /* PC5 can update itself here: the screens were given its drives and a way to download. */
 static int can_upgrade(const Pc5Ui *ui)
 {
-    return ui->config.drives && ui->platform.http.download && ui->app[0];
+    return PC5_SELF_UPDATE && ui->config.drives && ui->platform.http.download && ui->app[0];
 }
 
 /* A newer PC5 to offer: Settings › System's Update now, and the question when PC5 opens. */
@@ -5590,7 +5593,7 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
             }
             queue_missing_covers(ui);
             /* Each time the player opens PC5; after a game (the title restarts), at most once an hour. */
-            if (ui->settings.check_updates && (ui->config.opened || now <= 0 ||
+            if (PC5_SELF_UPDATE && ui->settings.check_updates && (ui->config.opened || now <= 0 ||
                                                now - ui->update.checked >= PC5_UPDATE_EVERY_S || now < ui->update.checked) &&
                 update_check_start(ui))
                 go(ui, S_UPDATE);   /* no thread: asked here, behind its screen */

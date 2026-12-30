@@ -1,7 +1,5 @@
-# Builds PC5 from source on GitHub's machines (tools/build.sh) and, when asked, makes a draft
-# release with its archives for the maintainer to check and publish: the app
-# (PPSA11018.zip), the update zip with only what changed since the newest published release
-# (PPSA11018-update.zip), the sources and Wine Mono's source.
+# Builds PC5 from source on GitHub's machines (tools/build.sh) and puts the app,
+# PPSA11018.zip, on this repo's Releases page.
 # Run it from the Actions tab: Build › Run workflow.
 #
 # The build is in pieces (tools/build.sh names them). Each is kept under its key, a
@@ -11,25 +9,21 @@
 # registry, made again only when it or tools/packages.txt changes), so no job installs
 # packages. Wine's pieces also keep their trees and objects, and build again only what a
 # change to Wine's patches reaches. Release puts the title and the pieces together into the
-# app while Sources archives the source, and Publish makes the draft release.
+# app and makes the release.
 name: Build
 
 on:
   workflow_dispatch:
     inputs:
-      draft_release:
-        description: "Make a draft release v<PC5_VERSION> with the archives (otherwise they are kept as the run's artifacts)"
+      release:
+        description: "Mark as full release (unticked = pre-release)"
         type: boolean
-        default: true
-      compare_with:
-        description: "Compare the app file by file with an earlier one: a release's tag (v1.8.3) or a run's id"
-        type: string
-        default: ""
+        default: false
 
 permissions:
-  contents: write  # the draft release
+  contents: write  # the release
   packages: write  # the build image
-  actions: write   # an earlier run's archives, and the work kept by earlier runs
+  actions: write   # the work kept by earlier runs
 
 concurrency:
   group: pc5-build
@@ -78,7 +72,8 @@ jobs:
         run: |
           sudo mkdir -p /mnt/pc5 && sudo chown "$USER" /mnt/pc5
           tools/build.sh ci >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${{ github.repository_owner }}/pc5-build:$(cat tools/Dockerfile tools/packages.txt | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          # A container image's name is lowercase; an account's name need not be.
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pc5-build:$(cat tools/Dockerfile tools/packages.txt | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: The build image
         id: image
@@ -302,40 +297,6 @@ jobs:
         if: failure()
         with: { name: zink }
 
-  sources:
-    name: Sources
-    # The source of everything in the app, archived while the app is put together. In the
-    # build image as the pieces are: GitHub's cache keeps a path outside the checkout relative
-    # to the checkout, which is elsewhere on the machine itself.
-    needs: [keys, image, radv]
-    if: ${{ !cancelled() && needs.keys.result == 'success' && needs.image.result != 'failure' && needs.radv.result != 'failure' }}
-    runs-on: ubuntu-24.04
-    container:
-      image: ${{ needs.keys.outputs.image }}
-      credentials: { username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
-      volumes: [/mnt/pc5:/mnt/pc5]
-    steps:
-      - uses: actions/checkout@v5
-      - name: RADV
-        uses: actions/cache/restore@v5
-        with: { path: "${{ needs.keys.outputs.radv_paths }}", key: "${{ needs.keys.outputs.radv }}", fail-on-cache-miss: true }
-      - run: tools/build.sh bundle
-      # PC5's host checks (tests/test.sh) on the sources just fetched: a change that fails
-      # them makes no draft release.
-      - name: Tests
-        shell: bash
-        # Its output kept with the build's logs, so a failure's end shows on the run's page.
-        run: mkdir -p "$PC5_BUILD_DIR/logs" && tests/test.sh 2>&1 | tee "$PC5_BUILD_DIR/logs/tests.log"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sources
-          path: ${{ env.PC5_RELEASE }}/PPSA11018-sources.tar.xz
-          compression-level: 0
-          retention-days: 7
-      - uses: ./.github/actions/report
-        if: failure()
-        with: { name: sources }
-
   release:
     name: Release
     needs: [keys, image, hostwine, wineps5, dxvk, vkd3d, zink]
@@ -363,142 +324,31 @@ jobs:
         run: tools/build.sh package
       - name: App
         run: tools/build.sh app
-      - uses: actions/upload-artifact@v7
+      - name: Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: app
-          path: |
-            ${{ env.PC5_RELEASE }}/PPSA11018.zip
-            ${{ env.PC5_RELEASE }}/wine-mono-*-src.tar.xz
-          compression-level: 0
-          retention-days: 7
+          tag_name: v${{ needs.keys.outputs.version }}.${{ github.run_number }}
+          name: PC5 ${{ needs.keys.outputs.version }} (build ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ !inputs.release }}
+          make_latest: ${{ inputs.release }}
+          body: Private build of PC5 ${{ needs.keys.outputs.version }}, in-app updater off.
+          files: ${{ env.PC5_RELEASE }}/PPSA11018.zip
+          fail_on_unmatched_files: true
+          generate_release_notes: false
       - uses: ./.github/actions/report
         if: failure()
         with: { name: release }
 
-  publish:
-    name: Publish
-    needs: [keys, release, sources]
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.sources.result == 'success' }}
+  # A job of its own: it needs gh, which the build image doesn't have.
+  cleanup:
+    name: Cleanup
+    needs: [keys, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      VERSION: ${{ needs.keys.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v8
-        with: { name: app, path: release }
-      - uses: actions/download-artifact@v8
-        with: { name: sources, path: release }
-
-      - name: The update zip
-        # PPSA11018-update.zip: the files that differ from the newest published release's
-        # PPSA11018.zip, and the new release's list of its files (tools/make-update.py).
-        # PC5's updater uses it when the console's files are that release's; otherwise it
-        # downloads PPSA11018.zip. The release's notes name that release in a line GitHub
-        # doesn't show (<!-- pc5-update-from: 1.9.7 -->): from 1.9.8, PC5 takes the whole app
-        # at once when it is older than that. The zip keeps its name as the release shows it
-        # (1.9.7's release named it by a label instead, which 1.9.7 reads).
-        run: |
-          base=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
-          case $base in v[0-9]*) ;; *) base= ;; esac   # none published: GitHub answers 404
-          if [ -z "$base" ]; then
-            echo "::notice title=No update zip::No release is published yet, so there is nothing to make an update from"
-            exit 0
-          fi
-          if [ "$base" = "v$VERSION" ]; then
-            if [ '${{ inputs.draft_release }}' = true ]; then
-              echo "::error::v$VERSION is already the newest published release; raise PC5_VERSION in title/pc5.h for a new release"
-              exit 1
-            fi
-            echo "::notice title=No update zip::v$VERSION is the newest published release itself"
-            exit 0
-          fi
-          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$base" --jq '.assets[] | select(.name == "PPSA11018.zip") | .id')
-          if [ -z "$asset" ]; then
-            echo "::notice title=No update zip::$base, the newest published release, has no PPSA11018.zip"
-            exit 0
-          fi
-          mkdir -p "$RUNNER_TEMP/base"
-          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" \
-            > "$RUNNER_TEMP/base/PPSA11018.zip"
-          python3 tools/make-update.py "$RUNNER_TEMP/base/PPSA11018.zip" release/PPSA11018.zip \
-            release/PPSA11018-update.zip --markdown "$GITHUB_STEP_SUMMARY" | tee update.txt
-          echo "Made against $base's PPSA11018.zip." >> "$GITHUB_STEP_SUMMARY"
-          echo "${base#v}" > release/update-from.txt
-          echo "::notice title=Update zip against $base::$(sed 's/^make-update: [^:]*: //' update.txt)"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: update
-          path: release/PPSA11018-update.zip
-          if-no-files-found: ignore
-          compression-level: 0
-          retention-days: 7
-
-      - name: The archives
-        working-directory: release
-        run: |
-          ls -l
-          sha256sum PPSA11018.zip $(ls PPSA11018-update.zip 2>/dev/null) PPSA11018-sources.tar.xz \
-            wine-mono-*-src.tar.xz | tee SHA256SUMS.txt
-          { echo "### PC5 $VERSION"; echo '```'; cat SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Compare with ${{ inputs.compare_with }}
-        if: inputs.compare_with != ''
-        env:
-          WITH: ${{ inputs.compare_with }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/earlier"
-          case $WITH in
-            *[!0-9]*) gh release download "$WITH" -p PPSA11018.zip -D "$RUNNER_TEMP/earlier" ||
-                        { echo "::error::No release $WITH with PPSA11018.zip to compare with (a deleted release has none)"; exit 1; } ;;
-            *) gh run download "$WITH" -D "$RUNNER_TEMP/earlier" ||
-                 { echo "::error::Run $WITH has no artifacts to compare with (they expire after a while)"; exit 1; } ;;
-          esac
-          earlier=$(find "$RUNNER_TEMP/earlier" -name PPSA11018.zip | head -1)
-          [ -n "$earlier" ] || { echo "::error::$WITH has no PPSA11018.zip"; exit 1; }
-          python3 tools/compare-app.py "$earlier" release/PPSA11018.zip --markdown "$GITHUB_STEP_SUMMARY" | tee compare.txt
-          echo "::notice title=Against $WITH::$(tail -1 compare.txt)"
-          # The files that differ, a notice of up to 3000 characters (the summary has them all).
-          list=$(head -n -1 compare.txt | cut -c1-200 | head -c 3000 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
-          [ -z "$list" ] || echo "::notice title=What differs from $WITH::$list"
-
-      - name: Draft release
-        if: inputs.draft_release
-        # Notes from release-notes/<version>.md. A draft left by an earlier run is replaced;
-        # a published release is never touched.
-        run: |
-          tag="v$VERSION"
-          state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
-          if [ "$state" = false ]; then
-            echo "::error::$tag is already published; raise PC5_VERSION in title/pc5.h for a new release"
-            exit 1
-          fi
-          [ "$state" = none ] || gh release delete "$tag" --yes
-          notes="release-notes/$VERSION.md"
-          [ -f "$notes" ] || { echo "PC5 $VERSION" > "$RUNNER_TEMP/notes.md"; notes=$RUNNER_TEMP/notes.md; }
-          if [ -f release/PPSA11018-update.zip ]; then
-            { cat "$notes"; printf '\n<!-- pc5-update-from: %s -->\n' "$(cat release/update-from.txt)"; } > "$RUNNER_TEMP/notes-update.md"
-            notes=$RUNNER_TEMP/notes-update.md
-          fi
-          # A test version (PC5_VERSION with a suffix: 2.3.1-programs-test) is a pre-release, and
-          # its app zip is PPSA11018-test.zip beside PPSA11018-update.zip: the homebrew catalog
-          # moves its listing to the newest release, pre-releases included, when the release
-          # has a file named as the listed one (PPSA11018.zip) or only one zip. Two zips with
-          # neither name, it leaves the listing as it is.
-          app=release/PPSA11018.zip pre=
-          case $VERSION in
-            *[!0-9.]*)
-              [ -f release/PPSA11018-update.zip ] ||
-                { echo "::error::A test version needs its update zip, or the catalog would take its only zip"; exit 1; }
-              mv release/PPSA11018.zip release/PPSA11018-test.zip
-              app=release/PPSA11018-test.zip pre=--prerelease ;;
-          esac
-          gh release create "$tag" --draft $pre --target "$GITHUB_SHA" --title "PC5 $VERSION" --notes-file "$notes" \
-            "$app" $(ls release/PPSA11018-update.zip 2>/dev/null) release/PPSA11018-sources.tar.xz \
-            release/wine-mono-*-src.tar.xz
-          echo "Draft release $tag is ready: check it and publish it from the Releases page." >> "$GITHUB_STEP_SUMMARY"
-
       - name: Only the newest work kept
         # Each Wine piece's last build is what the next one starts from, and each piece is kept
         # under the key this build used: older ones are left to nothing, so they don't push the

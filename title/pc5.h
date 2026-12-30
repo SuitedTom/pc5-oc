@@ -14,6 +14,11 @@
 #ifndef PC5_TITLE_ID
 #define PC5_TITLE_ID "PPSA11018"
 #endif
+/* This build's own updater. Off: the releases it asks about are public PC5's, and installing
+ * one would replace this build. The host tests build with it on (tests/test.sh). */
+#ifndef PC5_SELF_UPDATE
+#define PC5_SELF_UPDATE 0
+#endif
 
 enum {
     PC5_PATH = 1024,     /* a path on the console */
