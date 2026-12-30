@@ -948,7 +948,7 @@ static void game_winedebug(const char *root, const char *id, char *out, size_t s
     {
         char debug[256];
         int issue;
-        if (!pc5_detailed_peek(root, id, debug, sizeof(debug), &issue) && debug[0] && strlen(debug) < 128 &&
+        if (PC5_REPORTS && !pc5_detailed_peek(root, id, debug, sizeof(debug), &issue) && debug[0] && strlen(debug) < 128 &&
             strlen(debug) < size) {
             memcpy(out, debug, strlen(debug) + 1);
             return;

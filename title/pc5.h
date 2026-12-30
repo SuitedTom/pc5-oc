@@ -19,6 +19,25 @@
 #ifndef PC5_SELF_UPDATE
 #define PC5_SELF_UPDATE 0
 #endif
+/* What this private build leaves out, and what it adds. The host tests build the other way
+ * round (tests/test.sh), so the code left out keeps being checked.
+ * PC5_REPORTS: reports on GitHub, and everything sent to PC5's results server (game results,
+ * log ends, the heartbeat, detailed logs). PC5_STORES: Steam, GOG and Epic accounts, their
+ * libraries and downloads, and Steam Online (the Steam emulator stays). PC5_COMPAT_LIST: the
+ * game compatibility list, its tab and its settings. PC5_EASY_LOGS: the web page is always
+ * on, and a game's menu has Get log. */
+#ifndef PC5_REPORTS
+#define PC5_REPORTS 0
+#endif
+#ifndef PC5_STORES
+#define PC5_STORES 0
+#endif
+#ifndef PC5_COMPAT_LIST
+#define PC5_COMPAT_LIST 0
+#endif
+#ifndef PC5_EASY_LOGS
+#define PC5_EASY_LOGS 1
+#endif
 
 enum {
     PC5_PATH = 1024,     /* a path on the console */

@@ -32,6 +32,7 @@ textarea { width: 100%; min-height: 70px; font: 13px/1.4 ui-monospace, Consolas,
 textarea, code { direction: ltr; unicode-bidi: isolate; text-align: left; }
 .game h3, .files a, .crumbs { unicode-bidi: plaintext; }
 .tag.bad { color: var(--bad); border-color: var(--bad); }
+[hidden] { display: none !important; }
 #filter { margin: 4px 0 8px; width: 100%; }
 details { margin-top: 6px; }
 summary { cursor: pointer; color: var(--link); }
@@ -50,10 +51,15 @@ textarea.big { min-height: 55vh; white-space: pre; overflow-wrap: normal; overfl
 </head>
 <body>
 <header><h1>PC5</h1><p id="status" data-i18n>Asking the console…</p>
-<p class="row links"><a href="https://github.com/bornaradusin/PC5/wiki/Game-compatibility" target="_blank" rel="noopener" data-i18n>Game compatibility list</a>
+<p class="row links"><a href="https://github.com/bornaradusin/PC5/wiki/Game-compatibility" target="_blank" rel="noopener" data-need="compat" hidden data-i18n>Game compatibility list</a>
 <a href="https://github.com/bornaradusin/PC5/wiki" target="_blank" rel="noopener" data-i18n>Help (wiki)</a>
-<a href="https://github.com/bornaradusin/PC5/issues/new?template=2-pc5.yml" target="_blank" rel="noopener" data-i18n>Report a problem with PC5</a></p></header>
+<a href="https://github.com/bornaradusin/PC5/issues/new?template=2-pc5.yml" target="_blank" rel="noopener" data-need="reports" hidden data-i18n>Report a problem with PC5</a></p></header>
 <main>
+<section data-need="easy_logs" hidden>
+  <h2 data-i18n>Game logs</h2>
+  <p class="dim" data-i18n>Each game's newest log, kept for seven days.</p>
+  <div id="gamelogs" class="dim" data-i18n>Loading…</div>
+</section>
 <section>
   <h2 data-i18n>Send a game</h2>
   <p class="dim" data-i18n>Choose a game's folder: it goes to PC5's INSTALL folder, then PC5 asks to install it.</p>
@@ -76,7 +82,7 @@ textarea.big { min-height: 55vh; white-space: pre; overflow-wrap: normal; overfl
 </section>
 <section>
   <h2 data-i18n>Logs</h2>
-  <p class="dim" data-i18n>Attach one to an issue on GitHub when a game has a problem: a game's <b>Report a problem</b> above
+  <p class="dim" data-need="reports" hidden data-i18n>Attach one to an issue on GitHub when a game has a problem: a game's <b>Report a problem</b> above
   downloads its newest log and opens GitHub's form with the game, PC5 and its settings filled in.</p>
   <ul id="logs"><li class="dim" data-i18n>Loading…</li></ul>
 </section>
@@ -131,6 +137,7 @@ async function status() {
     let line = tf("PC5 %s · %s free on the console", s.version, size(s.free));
     if (s.install) line += tf(" · INSTALL folder: %s free", size(s.install_free));
     $("status").textContent = line;
+    for (const e of document.querySelectorAll("[data-need]")) e.hidden = !s[e.dataset.need];
   } catch (e) { $("status").textContent = tf("The console didn't answer: %s", e.message); }
 }
 
@@ -290,6 +297,7 @@ async function games() {
   const box = $("games");
   try {
     const list = await json("api/games");
+    gameLogs(list);
     box.textContent = "";
     box.className = "";
     if (!list.length) box.append(el("p", { class: "dim", text: t("No games yet.") }));
@@ -330,12 +338,34 @@ async function games() {
     }
     $("filter").hidden = list.length < 6;
     filter();
-  } catch (e) { box.textContent = tf("The games didn't load: %s", e.message); box.className = "bad"; }
+  } catch (e) {
+    box.textContent = tf("The games didn't load: %s", e.message); box.className = "bad";
+    $("gamelogs").textContent = box.textContent;
+  }
+}
+
+/* A Download button for each game that has a log, the newest first. */
+function gameLogs(list) {
+  const box = $("gamelogs");
+  box.textContent = "";
+  box.className = "";
+  const when = name => (/^(?:issue|log)-(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)/.exec(name) || []).slice(1);
+  const kept = list.filter(g => g.log).map(g => ({ g, at: when(g.log_name) }));
+  kept.sort((a, b) => b.at.join("").localeCompare(a.at.join("")));
+  if (!kept.length) box.append(el("p", { class: "dim", text: t("No logs yet. Play a game, close it, then open PC5 again.") }));
+  for (const { g, at } of kept) {
+    const bad = g.log_name.startsWith("issue-");
+    const about = el("div", { class: "grow" }, el("h3", { text: g.title }),
+                     el("span", { class: "dim", text: at.length ? at[0] + " " + at[1] + ":" + at[2] : "" }),
+                     el("span", { class: bad ? "tag bad" : "tag", text: bad ? t("had a problem") : t("ran fine") }));
+    box.append(el("div", { class: "game row" }, about,
+                  el("a", { class: "button main", href: "api/games/" + encodeURIComponent(g.id) + "/log", text: t("Download") })));
+  }
 }
 
 function filter() {
   const words = $("filter").value.trim().toLowerCase();
-  for (const item of document.querySelectorAll(".game")) item.hidden = !!words && !item.dataset.name.includes(words);
+  for (const item of document.querySelectorAll("#games .game")) item.hidden = !!words && !item.dataset.name.includes(words);
 }
 
 async function logs() {

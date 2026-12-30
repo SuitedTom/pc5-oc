@@ -157,6 +157,19 @@ enum { ROW_MAINTENANCE = 0, ROW_GAMES = 1, ROW_OVERLAY = 2, ROW_FILES = 3, ROW_S
 /* Game maintenance's rows. */
 enum { ROW_INSTALL = 0, ROW_UNINSTALL = 1, ROW_COMPATIBILITY = 2, ROW_CLEANUP = 3, ROW_GOG = 4, ROW_STEAM = 5, ROW_EPIC = 6 };
 
+/* The web page: as its setting says, or always (PC5_EASY_LOGS, without writing the setting:
+ * settings.txt is shared with public PC5). */
+static int web_on(const Pc5Settings *set)
+{
+    return PC5_EASY_LOGS || set->web_page;
+}
+
+/* The Compatibility tab: with the list, and not hidden (Settings › Game maintenance). */
+static int compat_tab(const Pc5Settings *set)
+{
+    return PC5_COMPAT_LIST && set->compatibility_tab;
+}
+
 /* A page's rows: the triggers' strengths only while they are used, the startup sound's
  * volume only while there is one, Update now only while there is a newer PC5 it can install
  * (offer_update). */
@@ -201,19 +214,25 @@ static int page_rows(const Pc5Settings *set, int page, int offer_update, Setting
         rows[n++] = SR_UNINSTALL;
         rows[n++] = SR_CHECK_COPIES;
         rows[n++] = SR_CLEANUP;
-        rows[n++] = SR_COMPATIBILITY;
-        rows[n++] = SR_COMPAT_TAB;
-        rows[n++] = SR_GOG;
-        rows[n++] = SR_STEAM;
-        rows[n++] = SR_EPIC;
+        if (PC5_COMPAT_LIST) {
+            rows[n++] = SR_COMPATIBILITY;
+            rows[n++] = SR_COMPAT_TAB;
+        }
+        if (PC5_STORES) {
+            rows[n++] = SR_GOG;
+            rows[n++] = SR_STEAM;
+            rows[n++] = SR_EPIC;
+        }
     } else if (page == PAGE_NETWORK) {
         rows[n++] = SR_FTP;
         rows[n++] = SR_WEB;
         rows[n++] = SR_REMOTE_USER;
         rows[n++] = SR_REMOTE_PASSWORD;
         rows[n++] = SR_PHONE_LIBRARY;
-        rows[n++] = SR_GITHUB;
-        rows[n++] = SR_MY_REPORTS;
+        if (PC5_REPORTS) {
+            rows[n++] = SR_GITHUB;
+            rows[n++] = SR_MY_REPORTS;
+        }
     } else {
         rows[n++] = SR_MAINTENANCE;
         rows[n++] = SR_GAMES;
@@ -234,7 +253,7 @@ typedef enum GameRow {
     GR_KNOWN, GR_COVER, GR_BACKGROUND, GR_HOME, GR_ICON, GR_MUSIC, GR_MUSIC_CLEAR,
     GR_BACKGROUND_IMAGE, GR_BACKGROUND_VIDEO, GR_VIDEO_CLEAR, GR_MEDIA_OPTIONS, GR_MUSIC_FILE, GR_VIDEO_FILE,
     GR_MEDIA, GR_LOADING, GR_LOADING_FILE, GR_LOADING_BACKGROUND, GR_LOADING_CLEAR,
-    GR_PROGRAM, GR_STEAM, GR_STEAM_ONLINE, GR_STEAM_UPDATE, GR_DIRECT_SYSCALLS, GR_READ_FILES, GR_FILES, GR_UPDATE, GR_REPORT, GR_WORKS, GR_RESET, GR_UNINSTALL
+    GR_PROGRAM, GR_STEAM, GR_STEAM_ONLINE, GR_STEAM_UPDATE, GR_DIRECT_SYSCALLS, GR_READ_FILES, GR_FILES, GR_UPDATE, GR_REPORT, GR_WORKS, GR_RESET, GR_UNINSTALL, GR_LOG
 } GameRow;
 enum { GAME_ROWS = 12, GAME_PAGES = 9, GP_MAIN = 0, GP_GRAPHICS = 1, GP_APPEARANCE = 2, GP_MANAGE = 3, GP_BACKGROUND = 4,
        GP_MUSIC = 5, GP_VIDEO = 6, GP_MEDIA = 7, GP_LOADING = 8 };
@@ -304,15 +323,17 @@ static int game_rows(const Pc5Controls *controls, int kind, int page, GameRow ro
     case GP_MANAGE:
         rows[n++] = GR_PROGRAM;
         if (kind & GAME_STEAM) rows[n++] = GR_STEAM;
-        if ((kind & GAME_STEAM) && !controls->steam_off) rows[n++] = GR_STEAM_ONLINE;
-        if ((kind & GAME_STEAM) && (kind & GAME_FROM_STEAM) && !controls->steam_off && controls->steam_online)
+        if (PC5_STORES && (kind & GAME_STEAM) && !controls->steam_off) rows[n++] = GR_STEAM_ONLINE;
+        if (PC5_STORES && (kind & GAME_STEAM) && (kind & GAME_FROM_STEAM) && !controls->steam_off && controls->steam_online)
             rows[n++] = GR_STEAM_UPDATE;
         rows[n++] = GR_DIRECT_SYSCALLS;
         rows[n++] = GR_READ_FILES;
         if (kind & GAME_PC5) rows[n++] = GR_FILES;
         if (kind & GAME_PC5) rows[n++] = GR_UPDATE;
-        rows[n++] = GR_REPORT;
-        rows[n++] = GR_WORKS;
+        if (PC5_REPORTS) {
+            rows[n++] = GR_REPORT;
+            rows[n++] = GR_WORKS;
+        }
         /* Only a game PC5 installed has a Windows of its own to make new (12 rows at most). */
         if (kind & GAME_MEDIA) rows[n++] = GR_RESET;
         rows[n++] = GR_UNINSTALL;
@@ -326,6 +347,7 @@ static int game_rows(const Pc5Controls *controls, int kind, int page, GameRow ro
         rows[n++] = GR_GRAPHICS;
         rows[n++] = GR_SOUND;
         rows[n++] = GR_APPEARANCE;
+        if (PC5_EASY_LOGS) rows[n++] = GR_LOG;
         rows[n++] = GR_MANAGE;
         break;
     }
@@ -622,7 +644,8 @@ struct Pc5Ui {
 
     char message_title[320], message_body[1400];
     int message_good;
-    int message_report;               /* the message is about a kept log: Triangle reports it */
+    int message_report;               /* the message is about a kept log: Triangle reports it, or gets it */
+    char log_profile[PC5_ID];         /* ... the game whose log that is (Get log) */
     char report_game[PC5_NAME], report_url[PC5_REPORT_URL];
     Pc5Qr report_qr;
     Pc5Qr coffee_qr;                  /* About PC5: Buy Me a Coffee's page, made once */
@@ -641,6 +664,8 @@ struct Pc5Ui {
     char look_source[PC5_PATH];
     Pc5Qr compatibility_qr;           /* Game maintenance › Game compatibility list: the wiki's page, made once */
     Pc5Qr web_qr;                     /* Network › Web page (Triangle): its address, made as it is shown */
+    int qr_log;                       /* the code on S_WEB_QR is a game's log (log_qr) */
+    Screen qr_back;                   /* ... and where Done goes then */
     char web_url[160];
     int phone_kind, phone_temporary, phone_library, phone_manager_pending, phone_import_ok;
     char phone_source[PC5_PATH];
@@ -2862,7 +2887,8 @@ static void setting_text(Pc5Ui *ui, SettingRow row, const char **label, char *ab
         break;
     case SR_MAINTENANCE:
         *label = T("Game maintenance");
-        pc5_copy(about, about_size, T("Installing, uninstalling and the compatibility list"));
+        pc5_copy(about, about_size, PC5_COMPAT_LIST ? T("Installing, uninstalling and the compatibility list")
+                                                    : T("Installing, uninstalling and cleaning up"));
         pc5_copy(value, value_size, "\xe2\x80\xba");
         break;
     case SR_GAMES:
@@ -2975,11 +3001,11 @@ static void setting_text(Pc5Ui *ui, SettingRow row, const char **label, char *ab
         *label = T("Web page");
         if (web.running)
             pc5_tf(about, about_size, "http://%s in a browser on a phone or a PC; Triangle: a QR code for it", web.address);
-        else if (set->web_page && ui->web_error[0])
+        else if (web_on(set) && ui->web_error[0])
             pc5_tf(about, about_size, "Not started: %.150s", TX(ui->web_error));
         else
             pc5_copy(about, about_size, T("PC5 from a browser: send games, launch options, logs"));
-        pc5_copy(value, value_size, set->web_page ? T("On") : T("Off"));
+        pc5_copy(value, value_size, web_on(set) ? T("On") : T("Off"));
         break;
     }
     case SR_NETWORK:
@@ -3188,7 +3214,7 @@ static void web_apply(Pc5Ui *ui)
 {
     pc5_web_phone_only(0);
     ui->web_error[0] = 0;
-    if (!ui->settings.web_page) {
+    if (!web_on(&ui->settings)) {
         pc5_web_stop();
         return;
     }
@@ -3269,6 +3295,7 @@ static int setting_change(Pc5Ui *ui, SettingRow row, int step)
         ftp_apply(ui);
         break;
     case SR_WEB:
+        if (PC5_EASY_LOGS) return 0;   /* always on: the logs are had there */
         set->web_page = !set->web_page;
         web_apply(ui);
         break;
@@ -3466,7 +3493,7 @@ static void known_find(Pc5Ui *ui, const Pc5Controls *current, int steam_dlls)
     int index = pc5_library_find(&ui->library, ui->launch_id);
     ui->known = 0;
     ui->known_entry = -1;
-    if (index < 0) return;
+    if (!PC5_COMPAT_LIST || index < 0) return;
     compat_ready(ui);
     const Pc5Game *game = &ui->library.games[index];
     int entry = pc5_compat_with_settings(ui->compatibility.entries, ui->compatibility.count, game->title);
@@ -3882,10 +3909,38 @@ static void issue_message(Pc5Ui *ui)
     }
     message(ui, 0, title, body, S_LIBRARY);
     /* Triangle: Report, with this session's log (the game just played). */
-    ui->message_report = index >= 0 && ui->session.set && !strcmp(ui->session.issue.profile, issue->profile);
+    if (PC5_REPORTS)
+        ui->message_report = index >= 0 && ui->session.set && !strcmp(ui->session.issue.profile, issue->profile);
+    else if (PC5_EASY_LOGS && index >= 0) {
+        ui->message_report = 1;   /* Triangle: Get log */
+        pc5_copy(ui->log_profile, sizeof(ui->log_profile), issue->profile);
+    }
 }
 
 static void report_begin(Pc5Ui *ui, const char *profile, Screen back);
+
+/* Get log: a QR code that downloads the game's newest log from the web page. */
+static void log_qr(Pc5Ui *ui, const char *profile, Screen back)
+{
+    char path[PC5_PATH];
+    Pc5WebStatus web;
+    if (pc5_logs_newest(ui->root, profile, path, sizeof(path))) {
+        message(ui, 0, T("No log yet"), T("Play the game once and close it: its log is here when PC5 opens again."), back);
+        return;
+    }
+    web_apply(ui);
+    pc5_web_status(&web);
+    if (!web.running) {
+        message(ui, 0, T("The web page didn't start"), TX(ui->web_error), back);
+        return;
+    }
+    snprintf(ui->web_url, sizeof(ui->web_url), "http://%s/api/games/%s/log", web.address, profile);
+    if (pc5_qr_make(ui->web_url, &ui->web_qr)) ui->web_qr.size = 0;
+    ui->qr_log = 1;
+    ui->qr_back = back;
+    say(ui, "PC5 log qr=%d game=%s", ui->web_qr.size, profile);
+    go(ui, S_WEB_QR);
+}
 
 /* Manage › Report a problem: the game just played (its session's log), back to the game's menu. */
 static void report_game_log(Pc5Ui *ui, const Pc5Game *game)
@@ -4034,9 +4089,11 @@ static void to_library(Pc5Ui *ui)
 {
     covers_clear(ui);
     go(ui, S_LIBRARY);
-    reports_start(ui);
-    /* the heartbeat: PC5 is open (pc5_play.h) */
-    pc5_ping_start(ui->root, pc5_net_random, share_post);
+    if (PC5_REPORTS) {
+        reports_start(ui);
+        /* the heartbeat: PC5 is open (pc5_play.h) */
+        pc5_ping_start(ui->root, pc5_net_random, share_post);
+    }
     if (ui->no_rights && !ui->no_rights_told) {
         /* Without its rights nothing PC5 shows is right (no games, no INSTALL folder): said
          * first, once. */
@@ -4118,7 +4175,7 @@ static void tab_move(Pc5Ui *ui, int by)
     int shown = ui->screen == S_SETTINGS ? (ui->tab == TAB_INSTALL ? TAB_INSTALL : TAB_SETTINGS) : ui->tab;
     int next = (shown + by + TABS) % TABS;
     /* The Compatibility tab hidden (Settings › Game maintenance): passed over. */
-    if (next == TAB_COMPATIBILITY && !ui->settings.compatibility_tab) next = (next + by + TABS) % TABS;
+    if (next == TAB_COMPATIBILITY && !compat_tab(&ui->settings)) next = (next + by + TABS) % TABS;
     ui->tab = next;
     ui->focus = 0;
     ui->dirty = 1;
@@ -5495,7 +5552,7 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
      * the game under it before the library is even seen. */
     if (ui->config.boot && !ui->boot_at) ui->boot_at = now_ms ? now_ms : 1;
     if (ui->config.boot && now_ms - ui->boot_at < BOOT_SHOW_MS + BOOT_FADE_MS) k = 0;
-    reports_tick(ui);
+    if (PC5_REPORTS) reports_tick(ui);
     /* A store's download that failed is a problem in PC5's log, on whatever screen the player is:
      * without it PC5's session counts as fine and its log is gone when PC5 next opens (#1089). */
     gog_job_watch(ui);
@@ -5530,7 +5587,7 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
             } else {
                 ui->install_dir[0] = 0;
             }
-            if (ui->settings.web_page) web_apply(ui);
+            if (web_on(&ui->settings)) web_apply(ui);
         }
         if (pc5_recover_step(ui->root, &ui->remove, 14)) { ui->dirty = 1; break; }
         pc5_remove_end(&ui->remove);
@@ -5565,10 +5622,10 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
             library_reload(ui, id[0] ? id : NULL);
             /* Last time's logs: kept only when something went wrong, for a week. */
             if (now > 0) {
-                pc5_logs_on_session(share_session, ui);
+                if (PC5_REPORTS) pc5_logs_on_session(share_session, ui);
                 int issues = pc5_logs_tidy(ui->root, ui->settings.keep_logs, now, offset, &ui->issue);
                 pc5_logs_on_session(NULL, NULL);
-                share_send(ui);
+                if (PC5_REPORTS) share_send(ui);
                 ui->issue_pending = issues > 0 && ui->issue.problem != PC5_LOG_PC5_PROBLEM;
                 if (issues) say(ui, "PC5 logs kept=%d newest=%s problem=%d", issues, ui->issue.file, (int)ui->issue.problem);
             }
@@ -5639,7 +5696,7 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
                     ui->platform.restart(ui->platform.context);
                     /* Still here: the console refused to start PC5 again or to close it. */
                     if (ui->settings.ftp_server) ftp_apply(ui);
-                    if (ui->settings.web_page) web_apply(ui);
+                    if (web_on(&ui->settings)) web_apply(ui);
                     say(ui, "PC5 problem restart: the console refused");
                     message(ui, 0, T("PC5 couldn't restart"),
                             T("The new version is installed. Close PC5 from the PS button and open it again."), S_LIBRARY);
@@ -5778,6 +5835,7 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
             if (web.running) {
                 snprintf(ui->web_url, sizeof(ui->web_url), "http://%s", web.address);
                 if (pc5_qr_make(ui->web_url, &ui->web_qr)) ui->web_qr.size = 0;
+                ui->qr_log = 0;
                 say(ui, "PC5 web page qr=%d", ui->web_qr.size);
                 go(ui, S_WEB_QR);
             }
@@ -5930,6 +5988,10 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
         }
         break;
     case S_WEB_QR: {
+        if (ui->qr_log) {
+            if (k & (back | accept | PC5_KEY_TRIANGLE)) go(ui, ui->qr_back);
+            break;
+        }
         SettingRow rows[PAGE_ROWS];
         int count = page_rows(&ui->settings, PAGE_NETWORK, 0, rows), at = 0;
         for (int i = 0; i < count; i++)
@@ -6423,6 +6485,8 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
                 go(ui, S_SCAN);
             } else if (row == GR_REPORT) {
                 report_game_log(ui, &ui->library.games[ui->selected]);
+            } else if (row == GR_LOG) {
+                log_qr(ui, ui->library.games[ui->selected].id, S_GAME_MENU);
             } else if (row == GR_WORKS) {
                 report_works(ui, &ui->library.games[ui->selected]);
             } else if (row == GR_KNOWN) {
@@ -6794,7 +6858,8 @@ int pc5_ui_update(Pc5Ui *ui, const Pc5Input *input, uint64_t now_ms)
         break;
     case S_MESSAGE:
         if (ui->message_report && (k & PC5_KEY_TRIANGLE)) {
-            report_begin(ui, ui->session.issue.profile, S_LIBRARY);
+            if (PC5_REPORTS) report_begin(ui, ui->session.issue.profile, S_LIBRARY);
+            else log_qr(ui, ui->log_profile, S_LIBRARY);
             break;
         }
         if (k & (accept | back)) {
@@ -7578,7 +7643,7 @@ static int pill(Pc5Ui *ui, Pc5Canvas *c, int x, int y, int h, const char *text, 
 /* The tab shown as chosen: Settings or Install while their pages are open. */
 static int tab_shown(const Pc5Ui *ui)
 {
-    if (ui->screen == S_SETTINGS || ui->screen == S_SETTINGS_TYPING || ui->screen == S_WEB_QR)
+    if (ui->screen == S_SETTINGS || ui->screen == S_SETTINGS_TYPING || (ui->screen == S_WEB_QR && !ui->qr_log))
         return ui->tab == TAB_INSTALL ? TAB_INSTALL : TAB_SETTINGS;
     return ui->tab;
 }
@@ -7597,7 +7662,7 @@ static void top_bar(Pc5Ui *ui, Pc5Canvas *c)
     pc5_line(c, x, 46, x, 96, 1.5f, 0x55ffffffu);
     x += 36;
     for (int i = 0; i < TABS; i++) {
-        if (i == TAB_COMPATIBILITY && !ui->settings.compatibility_tab) continue;
+        if (i == TAB_COMPATIBILITY && !compat_tab(&ui->settings)) continue;
         const char *name = T(tab_names[i]);
         int tw = pc5_text_width(&ui->fonts, PC5_FACE_LABEL, name), w = tw + 70;
         if (i == chosen) {
@@ -8311,6 +8376,11 @@ static void game_row_text(Pc5Ui *ui, const Pc5Game *game, int kind, GameRow row,
     case GR_REPORT:
         *label = T("Report a problem");
         *text = T("A QR code for GitHub's form, filled in from the game's newest log");
+        *value = more;
+        break;
+    case GR_LOG:
+        *label = T("Get log");
+        *text = T("A QR code: scan it with your phone to download the game's newest log");
         *value = more;
         break;
     case GR_WORKS:
@@ -9200,7 +9270,7 @@ static void message_dialog(Pc5Ui *ui, Pc5Canvas *c)
                   ui->message_title, 0);
     pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, (int)x + 140, (int)(y + body_y), (int)w - 204, body_lines, 42, C_DIM,
                   ui->message_body, 0);
-    Hint list[] = { { accept_glyph(ui), T("OK") }, { G_TRIANGLE, T("Report") } };
+    Hint list[] = { { accept_glyph(ui), T("OK") }, { G_TRIANGLE, PC5_REPORTS ? T("Report") : T("Get log") } };
     hints(ui, c, (int)x + 140, (int)(y + h - 48), list, ui->message_report ? 2 : 1);
 }
 
@@ -9270,15 +9340,20 @@ static void web_qr_screen(Pc5Ui *ui, Pc5Canvas *c)
     char line[200];
     dim(c, 170);
     panel(c, x, y, w, h);
-    pc5_text(c, &ui->fonts, PC5_FACE_HEAD, (int)x + 80, (int)y + 100, C_TEXT, T("PC5's web page"), 0, 0);
+    pc5_text(c, &ui->fonts, PC5_FACE_HEAD, (int)x + 80, (int)y + 100, C_TEXT, ui->qr_log ? T("Get log") : T("PC5's web page"), 0, 0);
     int box = 560, qx = (int)(x + w) - box - 70, qy = (int)y + 70;
     qr_draw(c, &ui->web_qr, qx, qy, box);
     int tx = (int)x + 80, tw = qx - tx - 60, at = (int)y + 190;
-    pc5_tf(line, sizeof(line), "Scan the code with your phone, or open %s in a browser on a PC on the same network.", ui->web_url);
+    pc5_tf(line, sizeof(line), ui->qr_log ? "Scan the code with your phone to download the log, or open %s on a PC. "
+           "Phone and PS5 on the same network."
+           : "Scan the code with your phone, or open %s in a browser on a PC on the same network.", ui->web_url);
     at += 42 * pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, tx, at, tw, 4, 42, C_DIM, line, 0) + 24;
     pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, tx, at, tw, 6, 42, C_DIM,
-                  T("From there: send a game's folder to install, report a problem with a game (its log and settings go "
-                  "with it), edit launch options and download logs. It works while PC5 is open."), 0);
+                  ui->qr_log ? T("It works while PC5 is open.")
+                  : PC5_REPORTS ? T("From there: send a game's folder to install, report a problem with a game (its log and settings go "
+                  "with it), edit launch options and download logs. It works while PC5 is open.")
+                  : T("From there: download games' logs, send a game's folder to install and edit launch options. "
+                  "It works while PC5 is open."), 0);
     Hint list[] = { { accept_glyph(ui), T("Done") } };
     hints(ui, c, (int)x + 80, (int)(y + h - 60), list, 1);
 }
@@ -9915,7 +9990,10 @@ void pc5_ui_draw(Pc5Ui *ui, Pc5Canvas *c)
         confirm_dialog(ui, c, T("Restore this appearance?"), T("This replaces this game's pictures, music, video and media settings. Game files and saves are kept."), T("Cancel"), T("Restore"), 1, NULL); break;
     case S_LOOK_WORK:
         busy_dialog(ui, c, ui->look.restore ? T("Restoring appearance") : T("Exporting appearance"), T("Keep the drive connected. Back cancels."), 1); break;
-    case S_WEB_QR: web_qr_screen(ui, c); break;
+    case S_WEB_QR:
+        if (ui->qr_log && ui->qr_back == S_GAME_MENU) game_menu_screen(ui, c, ui->menu);
+        web_qr_screen(ui, c);
+        break;
     case S_GITHUB_LINK: github_link_screen(ui, c); break;
     case S_PHONE_QR: phone_screen(ui, c); break;
     case S_GOG:

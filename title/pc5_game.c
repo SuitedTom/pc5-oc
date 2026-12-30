@@ -3095,7 +3095,7 @@ void pc5_game_begin(Pc5GameSession *game, const Pc5GameOps *ops, const char *roo
     {
         char debug[256];
         int issue;
-        if (root && root[0] && prefix && prefix[0] && !pc5_detailed_take(root, prefix, debug, sizeof(debug), &issue))
+        if (PC5_REPORTS && root && root[0] && prefix && prefix[0] && !pc5_detailed_take(root, prefix, debug, sizeof(debug), &issue))
             say(game, "PC5 detailed log issue=%d debug=%s", issue, debug[0] ? debug : "-");
     }
     /* The game's own settings it reads from its environment (pc5/env.txt, pc5_game.h). */
@@ -3127,13 +3127,13 @@ void pc5_game_begin(Pc5GameSession *game, const Pc5GameOps *ops, const char *roo
     /* The heartbeat while the game runs (PC5's screens aren't up): PC5 is open (pc5_play.h). */
     if (root && root[0] && app && app[0]) {
         pc5_net_ps5_init(app, game->ops.log);
-        pc5_ping_start(root, pc5_net_random, game_ping_post);
+        if (PC5_REPORTS) pc5_ping_start(root, pc5_net_random, game_ping_post);
     }
     unsetenv("PC5_STEAM_ONLINE_HOST");
     unsetenv("PC5_STEAM_ONLINE_PORT");
     unsetenv("PC5_STEAM_ONLINE_TOKEN");
     unsetenv("PC5_STEAM_ONLINE_APPID");
-    if (steam_online && root && root[0] && prefix && prefix[0] && strcmp(prefix, "default")) {
+    if (PC5_STORES && steam_online && root && root[0] && prefix && prefix[0] && strcmp(prefix, "default")) {
         uint32_t steam_appid = 0;
         char folder[PC5_PATH], appid_path[PC5_PATH];
         if (!pc5_game_folder(root, prefix, folder, sizeof(folder)) &&

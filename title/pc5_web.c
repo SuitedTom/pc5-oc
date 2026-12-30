@@ -441,8 +441,11 @@ static void api_status(Conn *c)
     json_string(&buf, PC5_VERSION);
     pc5_buf_printf(&buf, ",\"address\":");
     json_string(&buf, web.address);
-    pc5_buf_printf(&buf, ",\"free\":%llu,\"install\":%s,\"install_free\":%llu}", (unsigned long long)free_root,
+    pc5_buf_printf(&buf, ",\"free\":%llu,\"install\":%s,\"install_free\":%llu", (unsigned long long)free_root,
                    install ? "true" : "false", (unsigned long long)free_install);
+    /* What this build's page shows (pc5.h). */
+    pc5_buf_printf(&buf, ",\"reports\":%s,\"compat\":%s,\"easy_logs\":%s}", PC5_REPORTS ? "true" : "false",
+                   PC5_COMPAT_LIST ? "true" : "false", PC5_EASY_LOGS ? "true" : "false");
     respond_buf(c, &buf);
 }
 
@@ -556,7 +559,12 @@ static void api_games(Conn *c)
             char problem[PC5_ERROR * 3];
             json_string(&buf, pc5_tr_text(g->problem, problem, sizeof(problem)));
         }
-        pc5_buf_printf(&buf, ",\"log\":%s", pc5_logs_newest(web.root, g->id, path, sizeof(path)) ? "false" : "true");
+        {
+            /* The newest log's file name says when, and whether something went wrong (issue-). */
+            int has = !pc5_logs_newest(web.root, g->id, path, sizeof(path));
+            pc5_buf_printf(&buf, ",\"log\":%s,\"log_name\":", has ? "true" : "false");
+            json_string(&buf, has ? strrchr(path, '/') + 1 : "");
+        }
         int launch = !launch_path(g->id, path, sizeof(path));
         pc5_buf_printf(&buf, ",\"editable\":%s,\"launch\":", launch ? "true" : "false");
         json_file(&buf, launch ? path : NULL, LAUNCH_MAX);
@@ -569,7 +577,8 @@ static void api_games(Conn *c)
         {
             char report[PC5_REPORT_URL];
             game_settings(g, &controls, settings, sizeof(settings));
-            game_report(g, settings, report, sizeof(report));
+            report[0] = 0;
+            if (PC5_REPORTS) game_report(g, settings, report, sizeof(report));
             pc5_buf_puts(&buf, ",\"settings\":");
             json_string(&buf, settings);
             pc5_buf_puts(&buf, ",\"report\":");
@@ -594,7 +603,7 @@ static void api_games(Conn *c)
             /* Report it works: the compatibility form for the game, filled in as Report a problem's
              * is; GOG's id only comes with GOG's copy, a Steam app id with copies from elsewhere too. */
             char works[PC5_REPORT_URL];
-            if (pc5_report_works_url(g->title, identity.gog_id ? "GOG" : NULL, pc5_pad_mode_name(controls.mode), settings,
+            if (!PC5_REPORTS || pc5_report_works_url(g->title, identity.gog_id ? "GOG" : NULL, pc5_pad_mode_name(controls.mode), settings,
                                      works, sizeof(works)))
                 works[0] = 0;
             pc5_buf_puts(&buf, ",\"works\":");
@@ -1046,8 +1055,8 @@ static void answer(Conn *c)
         else phone_answer(c, p + 7);
         return;
     }
-    if (!strncmp(p, "/gog/", 5)) { gog_answer(c, p + 5); return; }
-    if (!strncmp(p, "/epic/", 6)) { epic_answer(c, p + 6); return; }
+    if (PC5_STORES && !strncmp(p, "/gog/", 5)) { gog_answer(c, p + 5); return; }
+    if (PC5_STORES && !strncmp(p, "/epic/", 6)) { epic_answer(c, p + 6); return; }
     if (phone_only()) { respond_text(c, 404, "Not here"); return; }
     if (!strcmp(p, "/") || !strcmp(p, "/index.html")) {
         size_t size = 0;
@@ -1076,7 +1085,7 @@ static void *conn_thread(void *arg)
         int parsed = parse_head(c);
         if (parsed == -2) respond_text(c, 411, "Send it with Content-Length");
         else if (parsed) respond_text(c, 400, "PC5 didn't understand that");
-        else if (strncmp(c->path, "/phone/", 7) && strncmp(c->path, "/appearance/", 12) && strncmp(c->path, "/gog/", 5) &&
+        else if (strncmp(c->path, "/phone/", 7) && strncmp(c->path, "/appearance/", 12) && (!PC5_STORES || strncmp(c->path, "/gog/", 5)) &&
                  !logged_in(c))
             send_head(c, 401, "text/plain; charset=utf-8", 0, "WWW-Authenticate: Basic realm=\"PC5\", charset=\"UTF-8\"\r\n");
         else answer(c);
