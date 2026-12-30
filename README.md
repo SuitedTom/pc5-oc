@@ -1,89 +1,44 @@
-# PC5
+# PC5 Private
 
 <p align="center"><img src="art/icon0.png" width="200" alt="PC5's icon"></p>
-<p align="center"><img src="art/background-source.png" width="600" alt="PC5's home screen background"></p>
 
-<p align="center">
-  <a href="https://github.com/bornaradusin/PC5/releases/latest"><b>Download</b></a> ·
-  <a href="https://github.com/bornaradusin/PC5/wiki"><b>Wiki</b></a> ·
-  <a href="https://github.com/bornaradusin/PC5/wiki/Game-compatibility"><b>Game compatibility</b></a> ·
-  <a href="https://github.com/bornaradusin/PC5/issues"><b>Report a problem</b></a>
-</p>
+An experimental version of [PC5](https://github.com/bornaradusin/PC5), a launcher for your own PC
+games on a PS5 that runs homebrew. Changes are tried out here, so expect things to break. The app
+is `PPSA99018`, shown as **PC5 Private**.
 
-PC5 is a launcher for your own PC games on a PS5 that runs homebrew. It installs games from a
-USB drive, shows them as a row of covers, and runs them with
-[prospero-win](https://github.com/mpereiraesaa/prospero-win) (Wine on the PS5). The app is
-`PPSA11018`, and its tile is called **PC5**.
+> [!IMPORTANT]
+> **I highly recommend using the [original PC5](https://github.com/bornaradusin/PC5) instead.**
+> It is the maintained version. This one is only for my experiments.
 
-No game is part of PC5, and PC5 downloads none: you install the games you own.
+## Next to PC5
 
-<p align="right">
-  <a href="https://www.buymeacoffee.com/bornaradusin">
-    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" width="140">
-  </a><br>
-  <sub>☕ All support goes to the Claude subscription and other costs that keep these projects going. Every coffee helps keep the updates coming. Thank you!</sub>
-</p>
+PC5 (`PPSA11018`) and PC5 Private can be installed at the same time. Both use
+`/data/prospero-win`, so games, saves, settings and logs are shared. Each app has its own
+INSTALL folder.
 
-## Getting started
+## Install
 
-1. Install PC5 from **ProsperoStore**, or download `PPSA11018.zip` from
-   [the releases](https://github.com/bornaradusin/PC5/releases/latest), unzip it and copy the
-   `PPSA11018` folder to the console the way you add any homebrew app.
-2. Put each game's installed folder (the one with its `.exe`) at the top of an **exFAT** USB
-   drive, or in a `Games` folder there. A game's installer works too: an Inno Setup one, as GOG's
-   offline installers are (`setup_<game>.exe` with its `.bin` files), which PC5 unpacks itself.
-3. In PC5 open the **Install** tab (R1 twice) › **Install games from USB**, choose the game,
-   then press **✕** to play. Hold the **touchpad** and **Options** for two seconds to leave a game.
+1. **Actions** > **Build** > **Run workflow**. A first build takes a few hours.
+2. Download `PPSA99018.zip` from **Releases**.
+3. Unzip it and copy the `PPSA99018` folder to the console like any homebrew app.
 
-Each game has its own menu (**△**) for its controller, graphics, cover, home screen tile,
-program, updating and uninstalling. PC5 updates itself from **Settings** › **System**.
-PC5 shows in the console's language, or the one chosen in **Settings** › **System** ›
-**Language**; [translations](https://github.com/bornaradusin/PC5/wiki/Translations) are
-welcome, one `.po` file a language in [`lang/`](lang).
+## Play
 
-## The wiki
+Install games from a USB drive (**Install** tab) or from PC5 Private's INSTALL folder. Press
+**✕** to play, **△** for a game's menu. Hold the **touchpad** and **Options** for two seconds to
+leave a game.
 
-Everything else is in the **[wiki](https://github.com/bornaradusin/PC5/wiki)**:
+## Logs
 
-| Page | What it covers |
-| --- | --- |
-| [Installing and updating PC5](https://github.com/bornaradusin/PC5/wiki/Installing-and-updating) | Putting PC5 on the console, and updating it |
-| [Installing games](https://github.com/bornaradusin/PC5/wiki/Installing-games) | USB drives, several games in a row, the right program, uninstalling |
-| [Playing games](https://github.com/bornaradusin/PC5/wiki/Playing-games) | The game's menu: frame generation, resolution, aspect ratio, memory, .NET |
-| [Controllers](https://github.com/bornaradusin/PC5/wiki/Controllers) | Xbox controller, DualSense, keyboard and mouse, button mapping, more players |
-| [Settings](https://github.com/bornaradusin/PC5/wiki/Settings) | The overlay, vibration, light bar, adaptive triggers, updates |
-| [Translations](https://github.com/bornaradusin/PC5/wiki/Translations) | PC5's languages, and fixing or adding a translation |
-| [Covers](https://github.com/bornaradusin/PC5/wiki/Covers) | Where covers and backgrounds come from, and your own |
-| [Home screen tiles](https://github.com/bornaradusin/PC5/wiki/Home-screen-tiles) | A game on the PS5's home screen |
-| [Launch options](https://github.com/bornaradusin/PC5/wiki/Launch-options) | A game's command line (`launch.txt`) |
-| [File manager](https://github.com/bornaradusin/PC5/wiki/File-manager) | A game's own files, and the console's, from PC5 |
-| [Files and folders](https://github.com/bornaradusin/PC5/wiki/Files-and-folders) | What PC5 keeps where on the console |
-| [Troubleshooting](https://github.com/bornaradusin/PC5/wiki/Troubleshooting) and [FAQ](https://github.com/bornaradusin/PC5/wiki/FAQ) | When something doesn't work |
-| [Reporting a problem](https://github.com/bornaradusin/PC5/wiki/Reporting-a-problem) | How to report one, and which log to attach |
-| [Game compatibility](https://github.com/bornaradusin/PC5/wiki/Game-compatibility) | Games players have tried; [add one](https://github.com/bornaradusin/PC5/discussions/new?category=game-compatibility) |
+- **On the PS5:** game menu > **Get log**, then scan the QR code with your phone.
+- **On a phone or PC:** open `http://<PS5 IP>:8125` > **Game logs** > **Download**.
 
-## What runs
+A game's log appears once you have closed it and PC5 is open again. Logs are kept for seven days.
 
-Direct3D 8 to 11 run through DXVK, Direct3D 12 through VKD3D-Proton, Vulkan on RADV, OpenGL
-on Mesa Zink, DirectDraw through Wine's Direct3D, and .NET Framework games with Wine Mono.
-Games that need a store's launcher or client running (Steam, EA app, Ubisoft Connect, Rockstar
-Games Launcher), online DRM, anti-cheat or kernel drivers don't run. Whether a game runs is only
-known by trying it: PC5 makes no promise about any game.
+The web page works only while PC5 is open. Anyone on your network can open it, and send files to
+the console, unless you set a username and password in **Settings** > **Network**.
 
-## Reporting a problem
-
-Report problems from PC5, with a GitHub account linked on your console (**Settings › Network ›
-GitHub account**): when a game goes wrong, press **△** on PC5's message and PC5 opens the
-[GitHub issue](https://github.com/bornaradusin/PC5/issues) as you, so you get replies. Issues
-from accounts not linked to a console are closed automatically. Please don't report in
-ProsperoStore's comments. See
-[Reporting a problem](https://github.com/bornaradusin/PC5/wiki/Reporting-a-problem).
-
-## Helping
-
-PC5 has grown beyond what one person can keep up with, and help is very welcome: testing games, checking translations, or fixing an issue and sending a pull request (tested on a PS5 first). See [CONTRIBUTING.md](CONTRIBUTING.md) for how.
-
-## Building
+## Building on a PC
 
 On Debian 13 or Ubuntu 24.04 (x86-64), as root:
 
@@ -92,42 +47,20 @@ apt-get install -y $(cat tools/packages.txt)
 tools/build.sh
 ```
 
-The app comes out as `release/PPSA11018/` and `release/PPSA11018.zip`, with the source of
-everything in it as `release/PPSA11018-sources.tar.xz`. A first build takes a few hours, most
-of it Wine. GitHub's build (**Actions** › **Build** › **Run workflow**) runs the same steps and
-makes a draft release.
-
-<details>
-<summary>More on the build, tests and releases</summary>
-
-- The build is in pieces (the script's first lines name them). Each fetches what it is built
-  from, writes `.build/logs/<piece>.log`, and is skipped when its key
-  (`tools/build.sh key <piece>`) hasn't changed. `tools/build.sh <piece>` runs one on its own.
-  Elsewhere the script runs itself in Docker (`tools/Dockerfile`).
-- `tests/test.sh` runs the host checks (after `tools/build.sh sources`), `tests/test.sh --shots`
-  also draws every screen, and `tests/PS5-CHECKLIST.md` is what to try on a console.
-- Releasing: raise `PC5_VERSION` in `title/pc5.h` and `contentVersion` in
-  `sce_sys/param.json`, then publish the build's draft. PC5's updater installs the release's
-  `PPSA11018-update.zip` (only the files that changed) or `PPSA11018.zip`, checked against the
-  size and SHA-256 GitHub lists, so those names must stay.
-
-</details>
+The app comes out as `release/PPSA99018.zip`. `tests/test.sh` runs the host checks (after
+`tools/build.sh sources`).
 
 ## How it is made
 
 - `title/`: PC5's own code, plain C built into prospero-win's title.
-- `patches/prospero-win/`: PC5's patches to prospero-win v0.2.0 and its Wine.
-- `patches/dxvk/`, `patches/radv/` and `patches/zink/`: PC5's patches to DXVK, RADV and Mesa's Zink (OpenGL games).
-- `tools/`: the build, the Windows template, the font atlas and the app.
-- `lang/`: PC5's text in other languages (`pc5.pot` and a `.po` a language; `tools/update-po.py`).
-- `wiki/`: the wiki's pages, copied to the wiki when they change.
+- `patches/`: patches to prospero-win and its Wine, DXVK, RADV, Zink and VKD3D-Proton.
+- `tools/`: the build. `lang/`: translations.
 
 ## Credits and licence
 
 PC5's own code is free software under the GNU GPL 3.0 or later ([LICENSE](LICENSE)), since 2.5.6
 (before, the LGPL 2.1 or later). Its patches to prospero-win and Wine (`patches/`) stay under the
-LGPL 2.1 or later, as prospero-win and Wine are. The app as a whole is under the GPL 3.0 or later; its source is
-`PPSA11018-sources.tar.xz`, with Wine Mono's in `wine-mono-11.3.0-src.tar.xz`.
+LGPL 2.1 or later, as prospero-win and Wine are. The app as a whole is under the GPL 3.0 or later.
 
 It is built on [prospero-win](https://github.com/mpereiraesaa/prospero-win) by mpereiraesaa and
 the projects it uses: Wine, DXVK, Mesa (RADV, Zink; including mihawk-99's PS5 work), the PS5
