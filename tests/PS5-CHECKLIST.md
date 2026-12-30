@@ -872,3 +872,9 @@ controller's speaker.
 | 562 | Settings › Steam, sign in with the QR code, then sign out and sign in with name and password | both sign in | `PC5 Steam signed in` |
 | 563 | Make `pc5/steam` a file over FTP (delete the folder first), then sign in to Steam | it signs in all the same | `PC5 Steam device: … couldn't be saved` |
 | 564 | Web page › Logs while PC5 is open | `pc5-running-now.log` is first, tagged "PC5 running now", and downloads | `PC5 web sent pc5-running-now.log` |
+
+## Desktop frames over a game
+
+| # | Do | Expect | In the log |
+|---|----|--------|------------|
+| 565 | The Sims 4: in Create a Sim, switch categories for a minute, moving the pointer; then Fullscreen off, and again | no white flash with a title bar; the game's picture stays while it loads | `PW_WINE64 alive …` with `vk_kept` rising |
