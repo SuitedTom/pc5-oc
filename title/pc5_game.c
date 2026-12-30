@@ -2587,7 +2587,7 @@ int pc5_runtime_step(Pc5Runtime *runtime, int budget_ms)
                 /* Not a full disk: the app's own copy lacks it (copied off a PC without it). */
                 const char *name = strrchr(line, '/');
                 snprintf(runtime->error, sizeof(runtime->error),
-                         N_("The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the console again."),
+                         N_("The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the console again."),
                          name ? name + 1 : line);
                 return -1;
             }

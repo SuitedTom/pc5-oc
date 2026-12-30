@@ -413,10 +413,10 @@ msgstr ".NET çalışma zamanının klasörleri oluşturulamıyor: konsol dolu m
 #: title/pc5_game.c:2590
 #, c-format
 msgid ""
-"The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the "
+"The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the "
 "console again."
 msgstr ""
-"Uygulamanın .NET çalışma zamanında %.80s yok. PPSA11018 klasörünü konsola "
+"Uygulamanın .NET çalışma zamanında %.80s yok. PPSA99018 klasörünü konsola "
 "yeniden kopyala."
 
 #: title/pc5_game.c:2596

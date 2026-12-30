@@ -28,7 +28,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-TITLE = "PPSA11018"
+TITLE = "PPSA99018"
 STAMP = (2026, 10, 22, 0, 0, 0)
 MANIFEST = "pc5/manifest.txt"
 MANIFEST_HEADER = ("# PC5's files: name, size and SHA-256 of each, a line each; "
@@ -233,7 +233,7 @@ you back to PC5. When a newer PC5 is out on GitHub, PC5 offers to download and i
 
 The app as a whole is under the GNU GPL 3.0 or later, as PC5's own code is (since 2.5.6);
 prospero-win and PC5's patches to it are under the GNU LGPL 2.1 or later.
-The source of everything in it is PPSA11018-sources.tar.xz, released with it.
+The source of everything in it is PPSA99018-sources.tar.xz, released with it.
 
 Built from <https://github.com/bornaradusin/PC5> at commit {repo_commit}:
 

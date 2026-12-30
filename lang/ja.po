@@ -413,9 +413,9 @@ msgstr ".NETランタイムのフォルダーを作成できません。本体�
 #: title/pc5_game.c:2590
 #, c-format
 msgid ""
-"The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the "
+"The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the "
 "console again."
-msgstr "アプリの.NETランタイムに%.80sがありません。PPSA11018フォルダーを本体にもう一度コピーしてください。"
+msgstr "アプリの.NETランタイムに%.80sがありません。PPSA99018フォルダーを本体にもう一度コピーしてください。"
 
 #: title/pc5_game.c:2596
 msgid "PC5 can't copy the .NET runtime: is the console full?"

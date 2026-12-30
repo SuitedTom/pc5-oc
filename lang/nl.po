@@ -413,10 +413,10 @@ msgstr "PC5 kan de mappen van de .NET-runtime niet maken: is de console vol?"
 #: title/pc5_game.c:2590
 #, c-format
 msgid ""
-"The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the "
+"The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the "
 "console again."
 msgstr ""
-"De .NET-runtime van de app mist %.80s. Kopieer de map PPSA11018 opnieuw "
+"De .NET-runtime van de app mist %.80s. Kopieer de map PPSA99018 opnieuw "
 "naar de console."
 
 #: title/pc5_game.c:2596

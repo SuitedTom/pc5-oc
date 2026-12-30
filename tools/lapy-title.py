@@ -16,7 +16,7 @@ With a title ID, also patches a copy the way the console does and checks it.
 import re
 import sys
 
-OLD = b"PPSA11018"
+OLD = b"PPSA99018"
 
 
 def sites(data: bytes):

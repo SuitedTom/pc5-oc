@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds PC5 (PPSA11018) from source: prospero-win at its v0.2.0 release with this repo's
+# Builds PC5 (PPSA99018) from source: prospero-win at its v0.2.0 release with this repo's
 # patch and title/, its Wine, RADV and Mesa Zink for the console, VKD3D-Proton, and the app.
 #
 #   tools/build.sh [PIECE...]      build these pieces, in the order below (default: all)
@@ -15,7 +15,7 @@
 # skipped.
 #   sources   every project and archive the app is built from, fetched in parallel (what
 #             bundle archives)
-#   title     the PS5 payload SDK, the Lapy helper for PPSA11018, mbedTLS for the console,
+#   title     the PS5 payload SDK, the Lapy helper for PPSA99018, mbedTLS for the console,
 #             the eboot with PC5 in it
 #   radv      RADV, the console's Vulkan driver (PS5_Vulkan, PS5_Mesa with patches/radv)
 #   tools     Wine's own tools for this computer (winebuild, widl, winegcc and the rest),
@@ -30,9 +30,9 @@
 #   vkd3d     VKD3D-Proton 3.0.1 with patches/vkd3d-proton, 64- and 32-bit, for the Windows template
 #   zink      Mesa's WGL/Zink with patches/zink, OpenGL for the games that draw with it
 #   package   prospero-win's tools/package_release.sh, with Zink (uses title and the pieces above)
-#   app       release/PPSA11018/ (art, fonts, the Windows template), release/PPSA11018.zip and
+#   app       release/PPSA99018/ (art, fonts, the Windows template), release/PPSA99018.zip and
 #             Wine Mono's source archive beside it
-#   bundle    release/PPSA11018-sources.tar.xz: the source of everything in the app, at the
+#   bundle    release/PPSA99018-sources.tar.xz: the source of everything in the app, at the
 #             commits it was built from (the GPL and LGPL ask for it beside the binaries)
 #
 # PC5_RELEASE=DIR puts the app there instead of release/ (on a shared build machine, say
@@ -140,7 +140,7 @@ VKD3D_SOURCE_COMMIT=3b10bd7a7ec6a7347e616cf8bea59333afec2255   # tag v3.0.1, the
 # DXVK's, and PC5 gives installed games its DLLs when the name changes.
 VKD3D_NAME=3.0.1-pc5.1
 
-TITLE=PPSA11018
+TITLE=PPSA99018
 STEPS="sources title radv tools hostwine wineps5 dxvk vkd3d zink package app bundle"
 # The pieces with a key: built again only when it changes. GitHub's build keeps what each
 # leaves (paths) under its key, and builds only the pieces whose key it hasn't kept.
@@ -870,7 +870,7 @@ step_bundle() {
     # Every part at the commit it was built from, as the build fetched it, in one archive.
     step_sources
     need radv
-    local stage=$B/bundle/PPSA11018-sources out=$release/$TITLE-sources.tar.xz zink=$PW/tools/build_mesa_zink.sh
+    local stage=$B/bundle/PPSA99018-sources out=$release/$TITLE-sources.tar.xz zink=$PW/tools/build_mesa_zink.sh
     rm -rf "$B/bundle" && mkdir -p "$stage"
     part() { # name repo commit [what]
         mkdir -p "$stage/$1"
@@ -934,7 +934,7 @@ step_bundle() {
     printf 'PC5/README.md says how to build the app from these with PC5/tools/build.sh.\n' >> "$stage/PARTS.txt"
     rm -f "$out" "$out.part"
     # xz on every CPU, in the 24 MiB blocks it used on two (three times -6's dictionary).
-    tar -C "$B/bundle" --sort=name --owner=0 --group=0 --numeric-owner --mtime=2026-10-22 -cf - PPSA11018-sources |
+    tar -C "$B/bundle" --sort=name --owner=0 --group=0 --numeric-owner --mtime=2026-10-22 -cf - PPSA99018-sources |
         xz -6 -T0 --block-size=$((24 << 20)) > "$out.part"
     mv "$out.part" "$out"
     rm -rf "$B/bundle"

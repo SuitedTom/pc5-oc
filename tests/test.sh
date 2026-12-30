@@ -50,7 +50,7 @@ IFS=. read -r major minor patch <<<"${version%%-*}"   # a test version's suffix:
 
 upstream=("$PW/src/pw_game_profile.c" "$PW/src/pw_app_profile.c" "$PW/src/pw_profile_catalog.c"
           "$PW/native/pw_wine_library.c" "$PW/src/pw_result.c")
-common=(-std=c11 -Wall -Wextra -Wpedantic -Werror -D_DEFAULT_SOURCE -DPC5_SELF_UPDATE=1 -Ititle -I"$PW/src" -I"$PW/native" -I"$PW/include"
+common=(-std=c11 -Wall -Wextra -Wpedantic -Werror -D_DEFAULT_SOURCE -DPC5_SELF_UPDATE=1 '-DPC5_TITLE_ID="PPSA11018"' -Ititle -I"$PW/src" -I"$PW/native" -I"$PW/include"
         -I"$PW/wine/ps5" -DFRIBIDI_LIB_STATIC -Ithird_party/fribidi-1.0.18/lib -Ithird_party/fribidi-1.0.18/pc5-config)
 # All programs that draw text use the exact same joining and bidi implementation.
 text_sources=(title/pc5_bidi.c "$out/fribidi/libfribidi-pc5.a")

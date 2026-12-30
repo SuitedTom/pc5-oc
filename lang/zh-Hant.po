@@ -413,9 +413,9 @@ msgstr "PC5無法建立.NET執行階段的資料夾：主機空間滿了嗎？"
 #: title/pc5_game.c:2590
 #, c-format
 msgid ""
-"The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the "
+"The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the "
 "console again."
-msgstr "應用程式的.NET執行階段缺少%.80s。請重新將PPSA11018資料夾複製到主機。"
+msgstr "應用程式的.NET執行階段缺少%.80s。請重新將PPSA99018資料夾複製到主機。"
 
 #: title/pc5_game.c:2596
 msgid "PC5 can't copy the .NET runtime: is the console full?"

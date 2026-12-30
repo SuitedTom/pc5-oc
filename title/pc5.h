@@ -12,7 +12,7 @@
 
 #define PC5_VERSION "2.7.4"
 #ifndef PC5_TITLE_ID
-#define PC5_TITLE_ID "PPSA11018"
+#define PC5_TITLE_ID "PPSA99018"
 #endif
 /* This build's own updater. Off: the releases it asks about are public PC5's, and installing
  * one would replace this build. The host tests build with it on (tests/test.sh). */

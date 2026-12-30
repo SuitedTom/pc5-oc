@@ -1,5 +1,5 @@
 # Builds PC5 from source on GitHub's machines (tools/build.sh) and puts the app,
-# PPSA11018.zip, on this repo's Releases page.
+# PPSA99018.zip, on this repo's Releases page.
 # Run it from the Actions tab: Build › Run workflow.
 #
 # The build is in pieces (tools/build.sh names them). Each is kept under its key, a
@@ -333,7 +333,7 @@ jobs:
           prerelease: ${{ !inputs.release }}
           make_latest: ${{ inputs.release }}
           body: Private build of PC5 ${{ needs.keys.outputs.version }}, in-app updater off.
-          files: ${{ env.PC5_RELEASE }}/PPSA11018.zip
+          files: ${{ env.PC5_RELEASE }}/PPSA99018.zip
           fail_on_unmatched_files: true
           generate_release_notes: false
       - uses: ./.github/actions/report

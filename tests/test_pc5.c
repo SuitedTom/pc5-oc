@@ -7016,7 +7016,7 @@ static void test_dotnet(void)
     CHECK(pc5_runtime_begin(&runtime, root, app, program) == 1, "a copy cut short is made again");
     while (!(step = pc5_runtime_step(&runtime, 1)) && steps < 200) steps++;
     pc5_runtime_end(&runtime);
-    CHECK(step == -1 && strstr(runtime.error, "has no libmono-2.0-x86_64.dll") && strstr(runtime.error, "PPSA11018"),
+    CHECK(step == -1 && strstr(runtime.error, "has no libmono-2.0-x86_64.dll") && strstr(runtime.error, "PPSA99018"),
           "a file missing from the app is named, not taken for a full console: %s", runtime.error);
 }
 

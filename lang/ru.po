@@ -413,10 +413,10 @@ msgstr "PC5 не может создать папки для среды .NET: к
 #: title/pc5_game.c:2590
 #, c-format
 msgid ""
-"The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the "
+"The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the "
 "console again."
 msgstr ""
-"В среде .NET приложения нет %.80s. Скопируйте папку PPSA11018 на консоль "
+"В среде .NET приложения нет %.80s. Скопируйте папку PPSA99018 на консоль "
 "ещё раз."
 
 #: title/pc5_game.c:2596

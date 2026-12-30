@@ -413,10 +413,10 @@ msgstr "PC5 kan ikke lage mappene til .NET-kjøremiljøet: er konsollen full?"
 #: title/pc5_game.c:2590
 #, c-format
 msgid ""
-"The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the "
+"The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the "
 "console again."
 msgstr ""
-"Appens .NET-kjøremiljø mangler %.80s. Kopier mappen PPSA11018 til "
+"Appens .NET-kjøremiljø mangler %.80s. Kopier mappen PPSA99018 til "
 "konsollen på nytt."
 
 #: title/pc5_game.c:2596

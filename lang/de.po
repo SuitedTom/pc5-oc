@@ -416,10 +416,10 @@ msgstr ""
 #: title/pc5_game.c:2590
 #, c-format
 msgid ""
-"The app's .NET runtime has no %.80s. Copy the PPSA11018 folder to the "
+"The app's .NET runtime has no %.80s. Copy the PPSA99018 folder to the "
 "console again."
 msgstr ""
-"In der .NET-Laufzeit der App fehlt %.80s. Kopiere den Ordner PPSA11018 "
+"In der .NET-Laufzeit der App fehlt %.80s. Kopiere den Ordner PPSA99018 "
 "noch einmal auf die Konsole."
 
 #: title/pc5_game.c:2596
