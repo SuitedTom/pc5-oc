@@ -428,6 +428,22 @@ typedef struct BgJob {
     int rtl;                      /* layout snapshot, never read i18n state on the worker */
 } BgJob;
 
+/* What Home keeps in memory so a game chosen again is there at once: logos decoded, and
+ * backgrounds as drawn (about 8 MB each at 1920x1080). A file written since is read anew. */
+enum { LOGOS_KEPT = 16, LOGOS_AHEAD = 3, BGS_KEPT = 4 };
+typedef struct LogoKept {
+    char path[PC5_PATH];
+    int64_t time, size;
+    uint64_t used;
+    Pc5Image image;
+} LogoKept;
+typedef struct BgKept {
+    char key[PC5_ID + 64];         /* as Pc5Ui's bg_want for a kept file, or "" */
+    int width, rtl;
+    uint64_t used;
+    uint32_t *px;
+} BgKept;
+
 /* The file manager's start: a place to open (Settings › File manager). */
 enum { FILES_PLACES = 16 };
 typedef struct FilesPlace {
@@ -793,12 +809,15 @@ struct Pc5Ui {
 
     /* The library's tabs along the top (TAB_*), focus (Down enters, Up leaves), and
      * what the top of Home shows for the chosen game: its details (genres, a line, its logo),
-     * its settings, loaded once it stays chosen a moment. */
+     * its settings, loaded as it is chosen. */
     int tab, focus;
     int hero_for;                  /* the game they are for (-1: none yet) */
     unsigned hero_generation;      /* the worker's count when they were read */
     Pc5Details hero;
-    Pc5Image hero_logo;
+    Pc5Image hero_logo;            /* one of logos' pictures, not its own */
+    LogoKept logos[LOGOS_KEPT];
+    uint64_t logo_uses;
+    int logos_ahead;               /* the neighbours' logos loaded so far, one a frame */
     Pc5Controls hero_controls;
     /* The Library tab: its lists (LISTS_*) of library indexes, the list and place chosen. */
     int lists[LISTS][PC5_MAX_GAMES], list_count[LISTS], list_at, list_item[LISTS];
@@ -824,6 +843,10 @@ struct Pc5Ui {
      * "<id>|none" or ""), and the one being made. */
     char bg_want[PC5_ID + 64], bg_key[PC5_ID + 64];
     BgJob bg_job;
+    BgKept bg_kept[BGS_KEPT];
+    uint64_t bg_uses;
+    int bg_quick;                  /* games passed faster than a background fades */
+    int bg_ahead;                  /* the neighbours' backgrounds looked at so far */
     uint64_t bg_fade_at;
 
     /* A game's cover or background chosen by hand (Appearance): the search, on the heap while
@@ -1417,7 +1440,8 @@ void pc5_ui_destroy(Pc5Ui *ui)
     pc5_image_free(&ui->art_boot);
     pc5_image_free(&ui->art_sweep);
     for (int i = 0; i < ICONS; i++) pc5_image_free(&ui->art_icons[i]);
-    pc5_image_free(&ui->hero_logo);
+    for (int i = 0; i < LOGOS_KEPT; i++) pc5_image_free(&ui->logos[i].image);
+    for (int i = 0; i < BGS_KEPT; i++) pc5_free(ui->bg_kept[i].px);
     pc5_free(ui);
 }
 
@@ -1819,10 +1843,84 @@ static void bg_show(Pc5Ui *ui, uint32_t *picture, const char *key)
     ui->dirty = 1;
 }
 
-/* The chosen game's background, looked for once it stays chosen a moment, and again when
- * the worker has saved one or its cover has loaded: its kept file, or a backdrop made from its
- * cover. Either is made on a thread (bg_job_main); a finished one is shown if it is still the
- * one wanted. */
+/* A kept background's name: its game, and its file as it is now. 0, or -1 without one. */
+static int bg_file_key(const Pc5Ui *ui, int index, char *path, size_t path_size, char *key, size_t key_size)
+{
+    const Pc5Game *game = &ui->library.games[index];
+    struct stat st;
+    if (pc5_background_path(ui->root, game->prefix, path, path_size) || stat(path, &st)) return -1;
+    snprintf(key, key_size, "%s|file|%lld|%lld", game->id, (long long)st.st_mtime, (long long)st.st_size);
+    return 0;
+}
+
+static BgKept *bg_kept_find(Pc5Ui *ui, const char *key)
+{
+    for (int i = 0; i < BGS_KEPT; i++) {
+        BgKept *kept = &ui->bg_kept[i];
+        if (kept->px && kept->width == screen_width(ui) && kept->rtl == right_to_left() && !strcmp(kept->key, key))
+            return kept;
+    }
+    return NULL;
+}
+
+/* A copy of the finished job's picture, in place of the one used longest ago. Without the
+ * memory for it, it is made again next time. */
+static void bg_keep(Pc5Ui *ui, const BgJob *job)
+{
+    if (!strstr(job->key, "|file|") || job->width != screen_width(ui)) return;
+    BgKept *kept = bg_kept_find(ui, job->key);
+    if (!kept) {
+        kept = &ui->bg_kept[0];
+        for (int i = 1; i < BGS_KEPT; i++)
+            if (ui->bg_kept[i].used < kept->used) kept = &ui->bg_kept[i];
+    }
+    size_t bytes = (size_t)job->width * H * 4;
+    if (kept->px && kept->width != job->width) {
+        pc5_free(kept->px);
+        kept->px = NULL;
+    }
+    if (!kept->px && !(kept->px = pc5_alloc(bytes))) return;
+    memcpy(kept->px, job->out, bytes);
+    pc5_copy(kept->key, sizeof(kept->key), job->key);
+    kept->width = job->width;
+    kept->rtl = job->rtl;
+    kept->used = ++ui->bg_uses;
+}
+
+/* Starts making job->key from the file at path ("": from job->cover) into job->out. */
+static int bg_job_start(Pc5Ui *ui, const char *path)
+{
+    BgJob *job = &ui->bg_job;
+    job->width = screen_width(ui);
+    job->rtl = right_to_left();
+    pc5_copy(job->path, sizeof(job->path), path);
+    job->ok = 0;
+    atomic_store(&job->done, 0);
+    if (pc5_thread_start(&job->thread, bg_job_main, job, 0)) return -1;
+    job->running = 1;
+    return 0;
+}
+
+/* Once the chosen game's background is in place and it stays chosen a moment: those of the
+ * games on either side, made before they are asked for. */
+static void background_ahead(Pc5Ui *ui)
+{
+    BgJob *job = &ui->bg_job;
+    char path[PC5_PATH], key[PC5_ID + 64];
+
+    if (job->running || ui->bg_ahead >= 2 || ui->now - ui->bg_selected_at < BG_SETTLE_MS) return;
+    int i = ui->selected + (ui->bg_ahead++ ? -1 : 1);
+    if (i < 0 || i >= ui->library.count || bg_file_key(ui, i, path, sizeof(path), key, sizeof(key)) ||
+        bg_kept_find(ui, key) || (!job->out && !(job->out = pc5_alloc((size_t)screen_width(ui) * H * 4))))
+        return;
+    pc5_copy(job->key, sizeof(job->key), key);
+    bg_job_start(ui, path);
+}
+
+/* The chosen game's background, looked for as it is chosen (after a moment while games are
+ * passed quickly), and again when the worker has saved one or its cover has loaded: its kept
+ * file, or a backdrop made from its cover. Either is made on a thread (bg_job_main); a
+ * finished one is shown if it is still the one wanted. */
 static void background_follow(Pc5Ui *ui)
 {
     BgJob *job = &ui->bg_job;
@@ -1832,29 +1930,30 @@ static void background_follow(Pc5Ui *ui)
         pthread_join(job->thread, NULL);
         job->running = 0;
         pc5_image_free(&job->cover);
+        if (job->ok) bg_keep(ui, job);
         if (job->ok && !strcmp(job->key, ui->bg_want)) bg_show(ui, job->out, job->key);
     }
     if (ui->selected != ui->bg_selected) {
+        ui->bg_quick = ui->now - ui->bg_selected_at < BG_FADE_MS;
+        ui->bg_ahead = 0;
         ui->bg_selected = ui->selected;
         ui->bg_selected_at = ui->now;
     }
     unsigned generation = atomic_load(&ui->backgrounds.generation);
+    if (generation != ui->bg_generation) ui->bg_ahead = 0;
     const char *id = ui->library.count ? ui->library.games[ui->selected].id : "";
     const Cover *cover = ui->library.count ? &ui->covers[ui->selected] : NULL;
     int cover_ready = cover && cover->state && cover->picture.levels;
     int same = !strcmp(id, ui->bg_id) && ui->bg_id[0];
     int cover_late = same && ui->bg_cover_wait && cover_ready;   /* its cover loaded after it was chosen */
     if (!(same && generation == ui->bg_generation && !cover_late) &&
-        (same || ui->now - ui->bg_selected_at >= BG_SETTLE_MS || !ui->bg_id[0])) {
-        struct stat st;
+        (same || !ui->bg_quick || ui->now - ui->bg_selected_at >= BG_SETTLE_MS || !ui->bg_id[0])) {
         ui->bg_generation = generation;
         pc5_copy(ui->bg_id, sizeof(ui->bg_id), id[0] ? id : "-");
         ui->bg_cover_wait = 0;
         if (!ui->library.count) {
             ui->bg_want[0] = 0;
-        } else if (!pc5_background_path(ui->root, ui->library.games[ui->selected].prefix, path, sizeof(path)) &&
-                   !stat(path, &st)) {
-            snprintf(ui->bg_want, sizeof(ui->bg_want), "%s|file|%lld|%lld", id, (long long)st.st_mtime, (long long)st.st_size);
+        } else if (!bg_file_key(ui, ui->selected, path, sizeof(path), ui->bg_want, sizeof(ui->bg_want))) {
         } else if (cover_ready && !ui->hero_backdrop) {
             snprintf(ui->bg_want, sizeof(ui->bg_want), "%s|cover", id);
         } else {
@@ -1863,11 +1962,24 @@ static void background_follow(Pc5Ui *ui)
             ui->bg_cover_wait = !ui->hero_backdrop;
         }
     }
-    if (!strcmp(ui->bg_want, ui->bg_key) || job->running) return;
+    if (!strcmp(ui->bg_want, ui->bg_key)) {
+        if (ui->library.count) background_ahead(ui);
+        return;
+    }
     if (!ui->bg_want[0] || pc5_ends_with_ci(ui->bg_want, "|none")) {
         bg_show(ui, NULL, ui->bg_want);
         return;
     }
+    /* Kept from before: shown at once, whatever is being made. */
+    BgKept *kept = bg_kept_find(ui, ui->bg_want);
+    if (kept && !job->running &&
+        (job->out || (job->out = pc5_alloc((size_t)screen_width(ui) * H * 4)))) {
+        memcpy(job->out, kept->px, (size_t)screen_width(ui) * H * 4);
+        kept->used = ++ui->bg_uses;
+        bg_show(ui, job->out, ui->bg_want);
+        return;
+    }
+    if (job->running) return;
     /* Made anew: the file, or the cover now chosen. */
     int from_file = !pc5_ends_with_ci(ui->bg_want, "|cover");
     path[0] = 0;
@@ -1878,15 +1990,8 @@ static void background_follow(Pc5Ui *ui)
         pc5_copy(ui->bg_key, sizeof(ui->bg_key), ui->bg_want);   /* not again for it */
         return;
     }
-    job->width = screen_width(ui);
-    job->rtl = right_to_left();
     pc5_copy(job->key, sizeof(job->key), ui->bg_want);
-    pc5_copy(job->path, sizeof(job->path), from_file ? path : "");
-    job->ok = 0;
-    atomic_store(&job->done, 0);
-    if (!pc5_thread_start(&job->thread, bg_job_main, job, 0)) {
-        job->running = 1;
-    } else {
+    if (bg_job_start(ui, from_file ? path : "")) {
         bg_job_main(job);   /* no thread: made here */
         pc5_image_free(&job->cover);
         if (job->ok) bg_show(ui, job->out, job->key);
@@ -7726,25 +7831,61 @@ static void cover_at(Pc5Ui *ui, Pc5Canvas *c, int index, float x, float y, float
     }
 }
 
-/* The chosen game's details and settings for the top of Home, read once it stays chosen a
- * moment, and again when the worker has saved its details. */
+/* The game's logo, decoded once and kept (none: an empty picture). */
+static Pc5Image logo_kept(Pc5Ui *ui, const char *prefix)
+{
+    const Pc5Image none = { 0 };
+    char path[PC5_PATH];
+    struct stat st;
+    if (pc5_details_logo_path(ui->root, prefix, path, sizeof(path)) || stat(path, &st)) return none;
+    LogoKept *slot = NULL;
+    for (int i = 0; i < LOGOS_KEPT; i++) {
+        LogoKept *kept = &ui->logos[i];
+        if (!strcmp(kept->path, path)) {
+            if (kept->image.px && kept->time == (int64_t)st.st_mtime && kept->size == (int64_t)st.st_size) {
+                kept->used = ++ui->logo_uses;
+                return kept->image;
+            }
+            slot = kept;
+            break;
+        }
+        /* never the one on screen */
+        if ((!kept->image.px || kept->image.px != ui->hero_logo.px) && (!slot || kept->used < slot->used)) slot = kept;
+    }
+    Pc5Buf bytes = { 0 };
+    if (slot->image.px == ui->hero_logo.px) ui->hero_logo = none;
+    pc5_image_free(&slot->image);
+    slot->path[0] = 0;
+    if (pc5_read_file(path, &bytes, 8u << 20) || pc5_image_decode(bytes.data, bytes.len, &slot->image))
+        slot->image = none;
+    else pc5_copy(slot->path, sizeof(slot->path), path);
+    pc5_buf_free(&bytes);
+    slot->time = (int64_t)st.st_mtime;
+    slot->size = (int64_t)st.st_size;
+    slot->used = ++ui->logo_uses;
+    return slot->image;
+}
+
+/* The chosen game's details and settings for the top of Home, read as it is chosen (so the
+ * first frame of it has them), and again when the worker has saved its details. Then the
+ * logos of the games near it, one a frame. */
 static void hero_refresh(Pc5Ui *ui)
 {
     unsigned generation = atomic_load(&ui->backgrounds.generation);
-    if (!ui->library.count || (ui->hero_for == ui->selected && ui->hero_generation == generation)) return;
-    if (ui->hero_for != ui->selected && ui->now - ui->bg_selected_at < BG_SETTLE_MS) return;
+    if (!ui->library.count) return;
+    if (ui->hero_for == ui->selected && ui->hero_generation == generation) {
+        if (ui->logos_ahead >= 2 * LOGOS_AHEAD) return;
+        int n = ui->logos_ahead++;
+        int i = ui->selected + (n % 2 ? -1 : 1) * (n / 2 + 1);
+        if (i >= 0 && i < ui->library.count) (void)logo_kept(ui, ui->library.games[i].prefix);
+        return;
+    }
     const Pc5Game *game = &ui->library.games[ui->selected];
-    char path[PC5_PATH];
     ui->hero_for = ui->selected;
     ui->hero_generation = generation;
-    pc5_image_free(&ui->hero_logo);
+    ui->logos_ahead = 0;
     pc5_details_read(ui->root, game->prefix, &ui->hero);
-    if (ui->hero.has_logo && !pc5_details_logo_path(ui->root, game->prefix, path, sizeof(path))) {
-        Pc5Buf bytes = { 0 };
-        if (pc5_read_file(path, &bytes, 8u << 20) || pc5_image_decode(bytes.data, bytes.len, &ui->hero_logo))
-            ui->hero_logo = (Pc5Image){ 0 };
-        pc5_buf_free(&bytes);
-    }
+    ui->hero_logo = ui->hero.has_logo ? logo_kept(ui, game->prefix) : (Pc5Image){ 0 };
     pc5_controls_load(ui->root, game->prefix, &ui->hero_controls);
     ui->dirty = 1;
 }
