@@ -219,10 +219,6 @@ Expected:
 - Closing it returns to PC5's screens inside the tile. Tile mode (work item 2) isn't there yet.
 - PC5 itself (`PPSA11018`) logs `PW_WINE64 title id=PPSA11018 from=param.json` and works as before.
 
-Until tile mode exists, the tile shows the whole of PC5. Don't run an update or install a game
-from inside the tile during this test. The updater looks for PC5's own `PPSA11018` folder, and
-updating it from a copy is untested.
-
 **Results.** The build was based on PC5 1.9.6. The logs read were:
 - `session-0`: the tile opening.
 - the game log: PC5's kept log of the game session, with the game's own `LOG.txt`.

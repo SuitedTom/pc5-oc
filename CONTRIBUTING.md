@@ -53,8 +53,7 @@ good place to start.
    - **Don't break what's fixed.** A fix for a game stays tested: where the code can be checked
      on its own, add a case to the host tests naming the game and issue (as
      `tests/test_videoout.c` does for the display's rules), otherwise a row in
-     `tests/PS5-CHECKLIST.md`. A change must keep every earlier case passing; never edit an
-     earlier case to make a change pass.
+     `tests/PS5-CHECKLIST.md`. A change must keep every earlier case passing.
 6. **Open a pull request** against `main`. Say what was wrong, what you changed, and how you
    tested it (which game, which console firmware, what you saw). Link the issue it fixes.
 
@@ -88,7 +87,6 @@ assets. Repository administration and deletion remain with the owner.
 ## Ground rules
 
 - Be kind and patient with each other: most people here are doing this in their free time.
-- No help with piracy, cracks or getting around DRM, and no anti-cheat workarounds.
 - Code you send is under the project's licence (see `README.md`).
 
 Thank you for helping make PC5 better for everyone!
