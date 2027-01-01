@@ -504,8 +504,10 @@ step_title() {
         PW_EXTRA_LIBS="$bidi/libfribidi-pc5.a $tls/libmbedtls-pc5.a $B/video_ffmpeg_shim.o $video_ffmpeg/lib/libavformat.a $video_ffmpeg/lib/libavcodec.a $video_ffmpeg/lib/libswscale.a $B/video-avutil.a --wrap=pthread_create --version-script=$B/video-local.map" \
         PS5_NATIVE_FOUNDATION="$foundation" PW_FOUNDATION_READY=1 tools/build_native.sh)
     # The loader for a program a game starts, a process of its own (title/pc5_children.h):
-    # an ELF of its own that elfldr runs, beside lapy.elf, not part of the eboot.
-    "$sdk/bin/prospero-clang" -std=c11 -O2 -Wall -Wextra -Werror -I"$PW/src" -I"$PW/include" \
+    # an ELF of its own that elfldr runs, beside lapy.elf, not part of the eboot. With the
+    # Lapy helper's SDK: its crt finds the kernel by firmware, and the boilerplate's (v0.42)
+    # has none past 13.60, where the loader ended before main (a 14.42 console froze).
+    "$B/lapy-sdk/bin/prospero-clang" -std=c11 -O2 -Wall -Wextra -Werror -I"$PW/src" -I"$PW/include" \
         "$PW/native/child/pc5child.c" "$PW/native/pc5_child_wire.c" "$PW/src/pw_wine_start.c" \
         "$PW/wine/ps5/pw_wine_prx.c" -lpthread -o "$PW/dist/$TITLE/pc5child.elf"
     [[ $(head -c 4 "$PW/dist/$TITLE/pc5child.elf" | od -An -tx1 | tr -d ' \n') == 7f454c46 ]] ||
@@ -900,7 +902,7 @@ step_bundle() {
     part PS5_Mesa-zink "$B/mesa-zink-source" "$(pin "$zink" MESA_COMMIT)" "$MESA_URL"
     part PS5_PayloadSDK "$B/PS5_PayloadSDK" "$(pin "$B/PS5_Vulkan/tools/setup-native-dependencies.sh" sdk_revision)" "$SDK_FORK_URL"
     part PS5-Lapy-JB-Daemon "$B/lapy" "$LAPY_COMMIT" "$LAPY_URL"
-    part ps5-payload-sdk "$B/lapy-sdk-source" "$LAPY_SDK_COMMIT" "$LAPY_SDK_URL (the SDK lapy.elf was built with)"
+    part ps5-payload-sdk "$B/lapy-sdk-source" "$LAPY_SDK_COMMIT" "$LAPY_SDK_URL (the SDK lapy.elf and pc5child.elf were built with)"
     part ps5-forwarder-format "$B/ps5-forwarder-format" "$FORWARDER_COMMIT" \
         "$FORWARDER_URL (the home screen tiles' program and psfwd)"
     part QR-Code-generator "$B/qrcodegen" "$QRCODEGEN_COMMIT" "$QRCODEGEN_URL (Report on GitHub's QR codes)"
