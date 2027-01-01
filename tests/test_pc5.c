@@ -3688,20 +3688,22 @@ static void test_update(void)
         const uint8_t token[PC5_CHILD_TOKEN] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
         size_t size = pc5_child_boot_encode(boot, sizeof(boot), token, 0, "/data/prospero-win/run/c1-1.sock",
                                             "/mnt/sandbox/PPSA11018_000/app0", "/mnt/sandbox/PPSA11018_000/app0/ntdll.prx",
-                                            argv, envp);
+                                            "/data/prospero-win/run/modules-0", argv, envp);
         Pc5ChildBootHeader header;
         memcpy(&header, boot, sizeof(header));
         CHECK(size > sizeof(header) && pc5_child_boot_payload_size(&header) == size - sizeof(header) &&
               !pc5_child_boot_decode(&header, (const char *)boot + sizeof(header), size - sizeof(header), &got) &&
               got.argc == 3 && got.envc == 2 && !strcmp(got.argv[1], argv[1]) && !strcmp(got.argv[2], "/q") &&
               !got.argv[3] && !strcmp(got.envp[1], "PW_CHILD=1") && !got.envp[2] &&
-              !strcmp(got.socket_path, "/data/prospero-win/run/c1-1.sock") && !memcmp(got.token, token, sizeof(token)),
+              !strcmp(got.socket_path, "/data/prospero-win/run/c1-1.sock") &&
+              !strcmp(got.modules, "/data/prospero-win/run/modules-0") && !memcmp(got.token, token, sizeof(token)),
               "a started program's bootstrap");
         CHECK(pc5_child_boot_decode(&header, (const char *)boot + sizeof(header), size - sizeof(header) - 1, &got) &&
-              !pc5_child_boot_encode(boot, sizeof(header) + 20, token, 0, "/s", "/a", "/n", argv, envp),
+              !pc5_child_boot_encode(boot, sizeof(header) + 20, token, 0, "/s", "/a", "/n", "/m", argv, envp),
               "a cut or too large bootstrap");
         for (unsigned i = 0; i <= PC5_CHILD_MAX_ARGS; i++) many[i] = "x";
-        CHECK(!pc5_child_boot_encode(boot, sizeof(boot), token, 0, "/s", "/a", "/n", many, envp),
+        CHECK(!pc5_child_boot_encode(boot, sizeof(boot), token, 0, "/s", "/a", "/n", "/m", many, envp) &&
+              !pc5_child_boot_encode(boot, sizeof(boot), token, 0, "/s", "/a", "/n", NULL, argv, envp),
               "more arguments than a bootstrap takes");
         header.magic ^= 1;
         CHECK(!pc5_child_boot_payload_size(&header), "not a bootstrap");

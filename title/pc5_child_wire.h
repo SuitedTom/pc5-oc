@@ -22,7 +22,7 @@
 
 #define PC5_CHILD_BOOT_MAGIC UINT32_C(0x42354350)    /* "PC5B" */
 #define PC5_CHILD_FRAME_MAGIC UINT32_C(0x46354350)   /* "PC5F" */
-#define PC5_CHILD_VERSION 1u
+#define PC5_CHILD_VERSION 2u
 #define PC5_CHILD_TOKEN 16u
 #define PC5_CHILD_MAX_ARGS 64u
 #define PC5_CHILD_MAX_ENV 512u
@@ -30,8 +30,9 @@
 #define PC5_CHILD_MAX_FRAME (128u * 1024u)
 
 /* The bootstrap's fixed part, then its strings, each ending in a NUL: the hand-over socket's
- * path, the title's app0 as other processes see it, ntdll.prx's path, the program's argv and
- * its environment. Little-endian, as the console is. */
+ * path, the title's app0 as other processes see it, ntdll.prx's path there, the folder with the
+ * program's own copies of Wine's modules (pc5_children.c), the program's argv and its
+ * environment. Little-endian, as the console is. */
 typedef struct Pc5ChildBootHeader {
     uint32_t magic;
     uint16_t version, header_size;
@@ -44,7 +45,7 @@ _Static_assert(sizeof(Pc5ChildBootHeader) == 40, "the bootstrap's header is part
 typedef struct Pc5ChildBoot {
     uint8_t token[PC5_CHILD_TOKEN];
     uint32_t flags;
-    const char *socket_path, *app0, *ntdll;
+    const char *socket_path, *app0, *ntdll, *modules;
     uint32_t argc, envc;
     const char *argv[PC5_CHILD_MAX_ARGS + 1];   /* NULL after the last */
     const char *envp[PC5_CHILD_MAX_ENV + 1];
@@ -53,7 +54,7 @@ typedef struct Pc5ChildBoot {
 /* The bootstrap in out: its size, or 0 when it doesn't fit (or more than the maximum of
  * arguments or environment, or a NULL among the strings). */
 size_t pc5_child_boot_encode(uint8_t *out, size_t capacity, const uint8_t token[PC5_CHILD_TOKEN], uint32_t flags,
-                             const char *socket_path, const char *app0, const char *ntdll,
+                             const char *socket_path, const char *app0, const char *ntdll, const char *modules,
                              const char *const *argv, const char *const *envp);
 /* The header's payload size, or 0 for a header that isn't a bootstrap of this version. */
 uint32_t pc5_child_boot_payload_size(const Pc5ChildBootHeader *header);

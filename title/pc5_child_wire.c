@@ -27,7 +27,7 @@ static int count(const char *const *list, uint32_t max, uint32_t *out)
 }
 
 size_t pc5_child_boot_encode(uint8_t *out, size_t capacity, const uint8_t token[PC5_CHILD_TOKEN], uint32_t flags,
-                             const char *socket_path, const char *app0, const char *ntdll,
+                             const char *socket_path, const char *app0, const char *ntdll, const char *modules,
                              const char *const *argv, const char *const *envp)
 {
     Pc5ChildBootHeader header;
@@ -37,7 +37,8 @@ size_t pc5_child_boot_encode(uint8_t *out, size_t capacity, const uint8_t token[
     if (!out || !token || capacity < sizeof(header) || capacity > PC5_CHILD_MAX_BOOT + sizeof(header) ||
         count(argv, PC5_CHILD_MAX_ARGS, &argc) || !argc || count(envp, PC5_CHILD_MAX_ENV, &envc))
         return 0;
-    if (put(out, capacity, &at, socket_path) || put(out, capacity, &at, app0) || put(out, capacity, &at, ntdll))
+    if (put(out, capacity, &at, socket_path) || put(out, capacity, &at, app0) || put(out, capacity, &at, ntdll) ||
+        put(out, capacity, &at, modules))
         return 0;
     for (uint32_t i = 0; i < argc; i++)
         if (put(out, capacity, &at, argv[i])) return 0;
@@ -83,7 +84,8 @@ int pc5_child_boot_decode(const Pc5ChildBootHeader *header, const char *payload,
     memcpy(out->token, header->token, PC5_CHILD_TOKEN);
     out->flags = header->flags;
     if (!(out->socket_path = take(payload, size, &at)) || !(out->app0 = take(payload, size, &at)) ||
-        !(out->ntdll = take(payload, size, &at)) || !out->socket_path[0] || !out->ntdll[0])
+        !(out->ntdll = take(payload, size, &at)) || !(out->modules = take(payload, size, &at)) ||
+        !out->socket_path[0] || !out->ntdll[0] || !out->modules[0])
         return -1;
     out->argc = header->argc;
     out->envc = header->envc;

@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PC5 <pc5@invalid>
+Date: Fri, 1 Jan 2027 15:00:00 +0000
+Subject: [PATCH] PC5: a program beside the game loads its own copies of Wine's
+ modules
+
+On the console, a module file loaded in a second process seems to take
+code from the first: on 14.42 RAGE Plugin Hook's process loaded the
+ntdll.prx GTA V was running on, and from then on the page with
+__wine_syscall_dispatcher couldn't be run in the game, whose threads
+ended with stack overflows.
+
+PC5's loader for such a program (title/child/pc5child.c) sets
+WINE_PRX_COPIES to a folder with copies of the modules, and pw_wine_dl
+loads every module from there and from nowhere else. A module keeps the
+path it was asked for by, so Wine still finds its own folder. Without it,
+as in the title, nothing changes.
+---
+ tests/test_pw_wine_dl.c    | 20 ++++++++++++++++++++
+ wine/ps5/pw_wine_dl.c      | 18 ++++++++++++++++--
+ wine/ps5/pw_wine_dl.h      |  6 ++++++
+ wine/ps5/pw_wine_dl_libc.c |  2 ++
+ 4 files changed, 44 insertions(+), 2 deletions(-)
+
+diff --git a/tests/test_pw_wine_dl.c b/tests/test_pw_wine_dl.c
+index 9fefc48..b746093 100644
+--- a/tests/test_pw_wine_dl.c
++++ b/tests/test_pw_wine_dl.c
+@@ -31,6 +31,8 @@ static int32_t load_start(const char *path,size_t argc,const void *argv,uint32_t
+     if(!strcmp(path,"/app0/win/lib/bare.prx"))return 9;
+     if(!strcmp(path,"/mnt/app0/unix/libfreetype.prx"))return 10;
+     if(!strcmp(path,"/mnt/app0/unix/nodesc.prx"))return 9;
++    if(!strcmp(path,"/data/run/modules-0/win32u.prx"))return 7;
++    if(!strcmp(path,"/data/run/modules-0/libfreetype.prx"))return 10;
+     return (int32_t)0x80020002;
+ }
+ static int module_info(int32_t handle,void *info)
+@@ -143,5 +145,23 @@ int main(void)
+     pw_wine_dl_configure(&quiet,"/app0/sce_module");
+     assert(!pw_wine_dl_open("absent.so") && reports==6);
+     assert(!pw_wine_dl_close(freetype) && !pw_wine_dl_close(ntdll));
++
++    /* With copies, a module comes from its copy and never from the file it was
++     * asked for by, which still names it; a module without a copy isn't found. */
++    pw_wine_dl_configure(&ops,"/app0/sce_module");pw_wine_dl_use_copies("/data/run/modules-0");
++    ntdll=pw_wine_dl_adopt("/app0/win/lib/ntdll.prx",7);
++    loads=0;win32u=pw_wine_dl_open("/app0/win/lib/win32u.so");
++    assert(ntdll && win32u && loads==1 && !strcmp(last_path,"/data/run/modules-0/win32u.prx"));
++    assert(pw_wine_dl_open("/app0/win/lib/win32u.so")==win32u && loads==1);
++    freetype=pw_wine_dl_open("libfreetype.so");
++    assert(freetype && loads==2 && !strcmp(last_path,"/data/run/modules-0/libfreetype.prx"));
++    reports=0;assert(!pw_wine_dl_open("/app0/sce_module/other.so") && reports==1);
++    assert(!strncmp(last_path,"/data/run/modules-0/",20) && !strstr(reported,"tried /app0"));
++    assert(!pw_wine_dl_close(win32u) && !pw_wine_dl_close(win32u) && !pw_wine_dl_close(freetype));
++    assert(pw_wine_dl_addr(image+700,&info) && !strcmp(info.path,"/app0/win/lib/ntdll.prx"));
++    /* None: the modules themselves, as before. */
++    pw_wine_dl_use_copies(NULL);win32u=pw_wine_dl_open("/app0/win/lib/win32u.so");
++    assert(win32u && !strcmp(last_path,"/app0/win/lib/win32u.prx"));
++    assert(!pw_wine_dl_close(win32u) && !pw_wine_dl_close(ntdll));
+     return 0;
+ }
+diff --git a/wine/ps5/pw_wine_dl.c b/wine/ps5/pw_wine_dl.c
+index 5833faf..cacbb85 100644
+--- a/wine/ps5/pw_wine_dl.c
++++ b/wine/ps5/pw_wine_dl.c
+@@ -16,7 +16,7 @@ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+ static Module modules[PW_WINE_DL_MAX_MODULES];
+ static uint32_t order[PW_WINE_DL_MAX_MODULES],loaded;
+ static PwWineDlOps ops;
+-static char module_dir[PW_WINE_DL_MAX_PATH];
++static char module_dir[PW_WINE_DL_MAX_PATH],copies_dir[PW_WINE_DL_MAX_PATH];
+ /* The paths the last failed open tried, for the ops' report callback. */
+ static char report[PW_WINE_DL_REPORT];
+ static size_t report_used;
+@@ -41,6 +41,13 @@ void pw_wine_dl_configure(const PwWineDlOps *new_ops,const char *dir)
+     if(dir && strlen(dir)<sizeof(module_dir))strcpy(module_dir,dir);
+     pthread_mutex_unlock(&lock);
+ }
++void pw_wine_dl_use_copies(const char *directory)
++{
++    pthread_mutex_lock(&lock);
++    copies_dir[0]=0;
++    if(directory && strlen(directory)<sizeof(copies_dir))strcpy(copies_dir,directory);
++    pthread_mutex_unlock(&lock);
++}
+ const char *pw_wine_dl_error(void)
+ {
+     pthread_once(&error_once,create_error_key);
+@@ -87,7 +94,14 @@ static Module *find(const char *path)
+ }
+ static int32_t try_load(const char *path)
+ {
+-    int result=0;
++    int result=0;char copy[PW_WINE_DL_MAX_PATH];
++    if(copies_dir[0]) {
++        const char *name=strrchr(path,'/');name=name?name+1:path;
++        size_t length=strlen(copies_dir);
++        if(length+1+strlen(name)>=sizeof(copy))return -1;
++        memcpy(copy,copies_dir,length);copy[length]='/';strcpy(copy+length+1,name);
++        path=copy;
++    }
+     append(" ");append(path);
+     return ops.load_start?ops.load_start(path,0,NULL,0,NULL,&result):-1;
+ }
+diff --git a/wine/ps5/pw_wine_dl.h b/wine/ps5/pw_wine_dl.h
+index ba9e10b..a9c47ce 100644
+--- a/wine/ps5/pw_wine_dl.h
++++ b/wine/ps5/pw_wine_dl.h
+@@ -30,6 +30,12 @@ typedef struct PwWineDlInfo {
+ } PwWineDlInfo;
+ 
+ void pw_wine_dl_configure(const PwWineDlOps *ops,const char *module_dir);
++/* With a directory, every module is loaded from the file of its name there,
++ * and from nowhere else; it keeps the path it was asked for by, so dladdr
++ * still names Wine's own directory. For a process beside the title: on the
++ * console, a module file loaded in a second process seems to take code from
++ * the first. NULL or "" loads the modules themselves, as the title does. */
++void pw_wine_dl_use_copies(const char *directory);
+ void *pw_wine_dl_open(const char *path);
+ /* handle PW_WINE_DL_DEFAULT searches every loaded module in load order. */
+ void *pw_wine_dl_sym(void *handle,const char *name);
+diff --git a/wine/ps5/pw_wine_dl_libc.c b/wine/ps5/pw_wine_dl_libc.c
+index 3b098cb..4a15b14 100644
+--- a/wine/ps5/pw_wine_dl_libc.c
++++ b/wine/ps5/pw_wine_dl_libc.c
+@@ -30,6 +30,8 @@ static void configure(void)
+                            sceKernelStopUnloadModule,report};
+     const char *dir=getenv("WINE_PRX_DIR");
+     pw_wine_dl_configure(&ops,dir && *dir?dir:"/app0/sce_module");
++    /* PC5's loader for a program beside the game sets it (title/child/pc5child.c). */
++    pw_wine_dl_use_copies(getenv("WINE_PRX_COPIES"));
+ }
+ /* The title's first call may be pw_wine_dl_adopt, which bypasses the
+  * wrappers below, so configure as the module starts as well. */

@@ -13,6 +13,14 @@ This guide covers the PC5 changes, companion ASI tools, and staged test plan for
    - The kernel validates addresses and returns `EFAULT` on unmapped, `PROT_NONE`, or read-only pages instead of crashing `wineserver`.
    - Never acquires `ntdll`'s `virtual_mutex`, avoiding deadlocks when a Wine thread calls `wineserver` while holding `virtual_mutex`.
    - Wine's `WriteProcessMemory` already handles remote `NtProtectVirtualMemory` via APC for non-writable pages.
+7. **Each program beside the game gets its own copies of Wine's modules** (`title/pc5_children.c`, `title/child/pc5child.c`, `patches/prospero-win/0278-*`). Before it starts one, the title copies the `.prx` files and `libc.prx` (73 MB) to `/data/prospero-win/run/modules-<n>/`, or only checks them when they are there already. If that fails, the program doesn't start and the game goes on.
+
+## Problems found on the console (firmware 14.42)
+
+| Build | What happened | Cause | Fix |
+| --- | --- | --- | --- |
+| v2.7.4.5 | The console froze about a second after `RAGEPluginHook.exe` was handed to elfldr; the loader never said hello | `pc5child.elf` was built with payload SDK v0.42, which has no kernel offsets past 13.60 | Built with the SDK that knows 14.42 (`tools/build.sh`) |
+| v2.7.4.6 | The loader ran and Wine connected to the server; within 2 seconds GTA V's threads ended with stack overflows and the game hung | Execute faults on the page of `ntdll.prx` with `__wine_syscall_dispatcher`, from the moment the second process loaded the same file. Likely the console taking a module's code from the first process; not proven | Item 7 above. Not tested on the console yet |
 
 ## Build-machine steps (not runnable in a bare repo checkout)
 
