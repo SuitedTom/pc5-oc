@@ -18,7 +18,6 @@ This guide covers the PC5 changes, companion ASI tools, and staged test plan for
 
 1. **Rebuild PC5 / `prospero-win` (`tools/build.sh`)**:
    - Patch `0276` uses verified context from `0127`, `0220`, and `0263`.
-   - **Check patch `0277` (`wine/patches/1131-server-ps5-inserver-title-vm-rw.patch`)** against `prospero-win`'s pinned Wine 11.17 `server/ptrace.c` checkout — line offsets and the exact `read_process_memory` / `write_process_memory` signatures/error handling must be verified during build.
 2. **Build the ASI tools**:
    ```sh
    chmod +x tools/rph-launcher/build.sh
