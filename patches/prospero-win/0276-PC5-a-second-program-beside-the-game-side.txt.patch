@@ -1,0 +1,166 @@
+From 49478fbe292a8ef8d60dcfa379c76597f378f2d5 Mon Sep 17 00:00:00 2001
+From: notAdev <64869749+SuitedTom@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 01:47:06 -0400
+Subject: [PATCH] PC5: a second program beside the game (side.txt)
+
+---
+ docs/WINE_PS5_BUILD.md                        |   1 +
+ ...-ps5-start-a-program-beside-the-game.patch | 134 ++++++++++++++++++
+ 2 files changed, 135 insertions(+)
+ create mode 100644 wine/patches/1130-ntdll-ps5-start-a-program-beside-the-game.patch
+
+diff --git a/docs/WINE_PS5_BUILD.md b/docs/WINE_PS5_BUILD.md
+index e67b8a0..a92a476 100644
+--- a/docs/WINE_PS5_BUILD.md
++++ b/docs/WINE_PS5_BUILD.md
+@@ -189,6 +189,7 @@ before evaluating a candidate built from that cache.
+ | 0999 | `win32u`: on PS5, the user driver hides the pointer once the player hasn't moved it or clicked for `WINE_PS5_CURSOR_IDLE_MS` milliseconds (unset or 0 never; PC5 sets 5000 for a game whose Mouse pointer option says so), both where it draws the cursor over the screen and where Vulkan frames get it from VideoOut's hardware cursor (0740); the next move, even against an edge, or click shows it again, as does the game moving it to another place itself (`SetCursorPos`; Grim Dawn moves its pointer by the controller). A game setting the same place or a new image doesn't count, and the cursor the application set is unchanged for `GetCursorInfo`. A game played with the controller that leaves the Windows cursor on showed it, still, in a corner (Valor Mortis). |
+ | 1000 | `ntdll`: on PS5, with `__wine_ps5_set_spawn` set (PC5, `title/pc5_children.h`), `NtCreateUserProcess` starts a program that needs no picture of its own as a process of its own through the title, which sends PC5's loader to elfldr and hands it the new process's server socket: a game's installers (Visual C++, DirectX, .NET, PhysX, Windows Installer), a built-in browser's processes (`--type=` in the command line), and anything a started program starts. The new process gets the environment without the hand-off's (0923), `winevulkan` off and `PW_CHILD=1`; the server's signals for its threads go through the title (`__wine_ps5_set_remote_kill`, `pw_wine_set_remote_kill`), and its loader keeps their table (`__wine_ps5_set_thread_registry`). Anything else fails as before (0550) |
+ | 1001 | `ntdll`: on PS5, `WINE_PS5_READ_AHEAD=0` (a game's env.txt in PC5) turns 0945's read-ahead off: every read as asked, and the log says so once. For a game that finds its own packed files damaged, to tell a read through 0945 from a damaged file |
++| 1130 | `ntdll`: on PS5, with `PW_PC5_SIDE` (PC5, `pc5/side.txt`) naming a program in GTA5.exe's folder, it is started 30 seconds after the game as a process of its own, and is not handed off in place of the program that starts it |
+ | 0964 | `kernelbase`: for a console program started without a console window (`CONSOLE_HANDLE_SHELL_NO_WINDOW`, as the title starts every game), a screen buffer query on one of its standard handles that fails answers an empty 80x25 buffer, and filling it or moving its cursor succeeds without doing anything. .NET's `Console.Clear()` threw "The handle is invalid" there and Streets of Rage 4 ended at start; a real console and other handles are answered as before |
+ | 0965 | `win32u`: setting a pixel format on the desktop window no longer posts `WM_WINE_SETPIXELFORMAT` to it. Nothing owns the server-created desktop on the PS5, so the message came back to the game's own queue and posted itself again forever. `vkCreateWin32SurfaceKHR` sets format -1 on every surface's window, so a Vulkan surface on the desktop (DXVK or Zink) kept the game on a black screen with one core busy (Syndicate) |
+ | 0966 | `win32u` (prospero-win 0998, Leo Lobato): the adapter's 32-bit `HardwareInformation.MemorySize` is capped at 0xffffffff. On the Unix side of a 64-bit build `ULONG_MAX` is 64 bits wide, so the cap never applied and a GPU with an exact multiple of 4 GiB, as the PS5's 16 GiB, wrote 0 there, and WMI's `AdapterRAM` was 0: launchers took it for a machine below their minimum (Batman: Arkham City) |
+diff --git a/wine/patches/1130-ntdll-ps5-start-a-program-beside-the-game.patch b/wine/patches/1130-ntdll-ps5-start-a-program-beside-the-game.patch
+new file mode 100644
+index 0000000..1c3b87a
+--- /dev/null
++++ b/wine/patches/1130-ntdll-ps5-start-a-program-beside-the-game.patch
+@@ -0,0 +1,134 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: notAdev <64869749+SuitedTom@users.noreply.github.com>
++Date: Fri, 1 Jan 2027 02:00:00 -0400
++Subject: [PATCH] ntdll: ps5: start a second program beside GTA5.exe.
++
++With PW_PC5_SIDE (a file name in the folder of GTA5.exe), that program is
++started 30 seconds after the game, in a process of its own, and is not
++handed off in place of the program that starts it.
++
++---
++diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
++index 375c248..09acf6a 100644
++--- a/dlls/ntdll/loader.c
+++++ b/dlls/ntdll/loader.c
++@@ -4539,6 +4539,63 @@ static void release_address_space(void)
++ #endif
++ }
++ 
+++#ifdef _WIN64
+++/* PC5: a second program beside the game (the title's PW_PC5_SIDE, a program in GTA5.exe's
+++ * folder, such as RAGEPluginHook.exe), started once the game has had time to open its window. */
+++static BOOL (WINAPI *ps5_create_process)( const WCHAR *, WCHAR *, SECURITY_ATTRIBUTES *, SECURITY_ATTRIBUTES *,
+++                                          BOOL, DWORD, void *, const WCHAR *, STARTUPINFOW *, PROCESS_INFORMATION * );
+++static WCHAR ps5_side_path[1024], ps5_side_dir[1024];
+++
+++static void WINAPI ps5_side_thread( void *arg )
+++{
+++    STARTUPINFOW startup = { sizeof(startup) };
+++    PROCESS_INFORMATION info;
+++    LARGE_INTEGER delay;
+++
+++    delay.QuadPart = -30 * (LONGLONG)10000000;
+++    NtDelayExecution( FALSE, &delay );
+++    if (ps5_create_process( ps5_side_path, NULL, NULL, NULL, FALSE, 0, NULL, ps5_side_dir, &startup, &info ))
+++    {
+++        MESSAGE( "wine-ps5: started %s beside the game\n", debugstr_w(ps5_side_path) );
+++        NtClose( info.hThread );
+++        NtClose( info.hProcess );
+++    }
+++    else MESSAGE( "wine-ps5: could not start %s, error %lu\n", debugstr_w(ps5_side_path),
+++                  NtCurrentTeb()->LastErrorValue );
+++    RtlExitUserThread( 0 );
+++}
+++
+++static void ps5_side_program( HMODULE kernel32 )
+++{
+++    UNICODE_STRING name, value;
+++    const WCHAR *image = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer, *file;
+++    WCHAR side[260];
+++    SIZE_T dir_len;
+++    HANDLE thread;
+++
+++    RtlInitUnicodeString( &name, L"PW_PC5_SIDE" );
+++    value.Buffer = side;
+++    value.Length = 0;
+++    value.MaximumLength = sizeof(side) - sizeof(WCHAR);
+++    if (RtlQueryEnvironmentVariable_U( NULL, &name, &value )) return;
+++    side[value.Length / sizeof(WCHAR)] = 0;
+++    if (!(file = wcsrchr( image, '\\' ))) return;
+++    if (wcsicmp( file + 1, L"GTA5.exe" )) return;
+++    dir_len = file + 1 - image;
+++    if (!side[0] || dir_len + wcslen( side ) >= ARRAY_SIZE(ps5_side_path)) return;
+++    if (!(ps5_create_process = RtlFindExportedRoutineByName( kernel32, "CreateProcessW" ))) return;
+++    memcpy( ps5_side_dir, image, dir_len * sizeof(WCHAR) );
+++    ps5_side_dir[dir_len] = 0;
+++    wcscpy( ps5_side_path, ps5_side_dir );
+++    wcscat( ps5_side_path, side );
+++    /* not inherited: the second program starts no third */
+++    RtlSetEnvironmentVariable( NULL, &name, NULL );
+++    if (!RtlCreateUserThread( GetCurrentProcess(), NULL, FALSE, 0, 0, 0,
+++                              (PRTL_THREAD_START_ROUTINE)ps5_side_thread, NULL, &thread, NULL ))
+++        NtClose( thread );
+++}
+++#endif
+++
++ /******************************************************************
++  *		loader_init
++  *
++@@ -4642,6 +4699,9 @@ void loader_init( CONTEXT *context, void **entry )
++             NtTerminateProcess( GetCurrentProcess(), status );
++         }
++         imports_fixup_done = TRUE;
+++#ifdef _WIN64
+++        ps5_side_program( kernel32->ldr.DllBase );
+++#endif
++     }
++     else
++     {
++diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
++index 1c477ff..8702bef 100644
++--- a/dlls/ntdll/unix/process.c
+++++ b/dlls/ntdll/unix/process.c
++@@ -422,6 +422,10 @@ static BOOL ps5_spawn_allowed( const char *image, const char *command )
++ 
++     if (!ps5_spawn) return FALSE;
++     if (getenv( "PW_CHILD" )) return TRUE;   /* a program PC5 started: whatever it starts */
+++    {
+++        const char *side = getenv( "PW_PC5_SIDE" ), *base = name ? name + 1 : image;
+++        if (side && *side && !strcasecmp( base, side )) return TRUE;   /* the program beside the game */
+++    }
++     /* A built-in web browser's own processes (Chromium's, a game's menus: BeamNG.drive's),
++      * started with their part in the command line: --type=renderer, --type=gpu-process. */
++     if (strstr( command, " --type=" )) return TRUE;
++@@ -787,6 +791,22 @@ static const char *ps5_arguments( char *line )
++     return p;
++ }
++ 
+++#ifdef __PROSPERO__
+++/* 1 when image is the program PC5 starts beside the game (PW_PC5_SIDE, a file name). */
+++static int ps5_is_side( const UNICODE_STRING *str )
+++{
+++    const char *side = getenv( "PW_PC5_SIDE" ), *name;
+++    char image[1024];
+++    int len;
+++
+++    if (!side || !*side || !str->Buffer) return 0;
+++    len = ntdll_wcstoumbs( str->Buffer, str->Length / sizeof(WCHAR), image, sizeof(image) - 1, FALSE );
+++    image[len > 0 ? len : 0] = 0;
+++    name = strrchr( image, '\\' );
+++    return !strcasecmp( name ? name + 1 : image, side );
+++}
+++#endif
+++
++ /* A game's launcher starts the game itself, a second process, which a PS5 title can't
++  * have. With PW_HANDOFF (a file) and PW_HANDOFF_DIR (the game's folder as a Windows path,
++  * ending in a backslash) in the environment, a Windows program in that folder, other than
++@@ -825,6 +845,7 @@ static void ps5_hand_off( const RTL_USER_PROCESS_PARAMETERS *params, const struc
++     int fd, ok, len;
++ 
++     if (!file || !*file || !dir || !*dir) return;
+++    if (ps5_is_side( &params->ImagePathName )) return;   /* started beside the game, not in its place */
++     if (pe_info->subsystem != IMAGE_SUBSYSTEM_WINDOWS_GUI) return;
++     ps5_utf8( &params->ImagePathName, image, sizeof(image) );
++     ps5_utf8( &peb->ProcessParameters->ImagePathName, current, sizeof(current) );
+-- 
+2.43.0
+

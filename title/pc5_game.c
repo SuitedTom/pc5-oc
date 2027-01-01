@@ -2959,6 +2959,24 @@ void pc5_game_begin(Pc5GameSession *game, const Pc5GameOps *ops, const char *roo
      * down with it (2.3.7 on a 9.00 console); its setting is kept but not shown. The title would
      * start them for Wine (pc5_children.h). */
     setenv("PW_PC5_CHILDREN", "0", 1);
+    /* Except for a game with pc5/side.txt, a program's file name (RAGEPluginHook.exe): Wine
+     * starts it beside GTA5.exe, as a process of its own. */
+    unsetenv("PW_PC5_SIDE");
+    {
+        char path[PC5_PATH];
+        Pc5Buf text = { 0 };
+        if (prefix && prefix[0] && !pc5_format(path, sizeof(path), "%s/prefixes/%s/pc5/side.txt", root, prefix) &&
+            !pc5_read_file(path, &text, 256) && !pc5_buf_terminate(&text)) {
+            char *name = (char *)text.data;
+            name[strcspn(name, "\r\n")] = 0;
+            if (name[0] && !strpbrk(name, "/\\")) {
+                setenv("PW_PC5_SIDE", name, 1);
+                setenv("PW_PC5_CHILDREN", "1", 1);
+                say(game, "PC5 side program=%s", name);
+            }
+        }
+        pc5_buf_free(&text);
+    }
     /* A game's Windows language is PC5's (Settings › Language): the chosen one's, or with System
      * default the console's, which the title takes itself (PW_PC5_LOCALE empty). A game without
      * the console's language may show its text's names instead (Bastion in Turkish): PC5 set to
