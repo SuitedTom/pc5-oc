@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -340,6 +341,12 @@ static void *read_control(void *arg)
     return NULL;
 }
 
+/* Programs that stay attached for the whole game session instead of exiting like an installer. */
+static int is_resident_child(const char *name)
+{
+    return name && !strcasecmp(name, "RAGEPluginHook.exe");
+}
+
 /* Every second: a program whose Wine didn't load, or a hidden one that hasn't ended. */
 static void *supervise(void *arg)
 {
@@ -353,7 +360,7 @@ static void *supervise(void *arg)
             const char *why = NULL;
             if (!c->used || c->ended) continue;
             if (!c->ready && now - c->started > READY_S) why = "Wine didn't load";
-            else if (now - c->started > HIDDEN_S) why = "still running hidden";
+            else if (!is_resident_child(c->name) && now - c->started > HIDDEN_S) why = "still running hidden";
             if (!why) continue;
             say("PC5 programs: %s (pid %d) ends: %s", c->name, (int)c->pid, why);
             Pc5ChildFrame stop;

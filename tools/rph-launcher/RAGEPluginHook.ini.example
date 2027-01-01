@@ -1,0 +1,10 @@
+[Miscellaneous]
+PluginTimeoutThreshold=60000
+ConsoleKey=F4
+ShowConsoleCommandInfoOnPluginLoad=false
+WarnOnPluginLoad=false
+AlwaysDisplayPluginLoadError=false
+IsDeveloperModeEnabled=false
+
+[Startup]
+StartGame=false

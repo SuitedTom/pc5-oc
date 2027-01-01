@@ -1,0 +1,209 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PC5 <pc5@invalid>
+Date: Fri, 1 Jan 2027 12:05:00 +0000
+Subject: [PATCH] PC5: in-server read/write for title process memory (Wine
+ patch 1131)
+
+On PS5, ptrace and process_vm_readv are unavailable, so cross-process
+NtReadVirtualMemory / NtWriteVirtualMemory calls from a pc5child process
+(such as RAGEPluginHook.exe) targeting the main game (GTA5.exe) hit
+server/ptrace.c and fail with STATUS_ACCESS_DENIED.
+
+Because wineserver.prx runs in-process inside the title process, it shares
+the title's virtual address space. When process->unix_pid == getpid(),
+read_process_memory and write_process_memory can copy safely via a single
+lazily created, mutex-guarded non-blocking pipe pair in 4096-byte chunks:
+- The kernel validates target addresses and returns EFAULT on unmapped,
+  PROT_NONE, or read-only pages instead of faulting wineserver.
+- Avoids taking ntdll's virtual_mutex, preventing deadlocks when a Wine
+  thread enters wineserver while holding virtual_mutex.
+- Wine's WriteProcessMemory already handles RX/R page protection changes
+  via remote NtProtectVirtualMemory APC before writing.
+
+NOTE: server/ptrace.c line numbers and context in wine/patches/1131-* must
+be verified against prospero-win's pinned Wine 11.17 checkout during
+tools/build.sh.
+---
+ ...31-server-ps5-inserver-title-vm-rw.patch | 173 ++++++++++++++++++++++
+ 1 file changed, 173 insertions(+)
+ create mode 100644 wine/patches/1131-server-ps5-inserver-title-vm-rw.patch
+
+diff --git a/wine/patches/1131-server-ps5-inserver-title-vm-rw.patch b/wine/patches/1131-server-ps5-inserver-title-vm-rw.patch
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/wine/patches/1131-server-ps5-inserver-title-vm-rw.patch
+@@ -0,0 +1,173 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: prospero-win <prospero-win@invalid>
++Date: Fri, 1 Jan 2027 12:05:00 +0000
++Subject: [PATCH] server: PS5: read and write the title process's memory
++ in-server via a fault-safe pipe.
++
++wineserver.prx runs inside the title process (patch 0110) and shares its
++address space. Cross-process read_process_memory / write_process_memory
++targeting process->unix_pid == getpid() copy directly inside wineserver
++through a single lazily created, mutex-guarded O_NONBLOCK pipe pair:
++kernel copyin/copyout returns EFAULT safely on unmapped or non-writable
++pages and never acquires ntdll's virtual_mutex (avoiding deadlocks).
++
++Untouched VPROT_DEMAND pages (patch 1107) are PROT_NONE and return EFAULT;
++games needing cross-process R/W should set WINE_PS5_DEMAND_COMMIT=0 in
++pc5/env.txt.
++
++NOTE: Verify hunk line offsets and exact read_process_memory /
++write_process_memory signatures against Wine 11.17's server/ptrace.c when
++building with tools/build.sh.
++---
++ server/ptrace.c | 120 ++++++++++++++++++++++++++++++++++++++++++++++++
++ 1 file changed, 120 insertions(+)
++
++diff --git a/server/ptrace.c b/server/ptrace.c
++--- a/server/ptrace.c
+++++ b/server/ptrace.c
++@@ -28,6 +28,9 @@
++ #include <sys/wait.h>
++ #include <unistd.h>
++ #ifdef __PROSPERO__
+++#include <fcntl.h>
+++#include <pthread.h>
+++#include <string.h>
++ #include "winerror.h"
++ #endif
++ 
++@@ -40,9 +43,114 @@
++ #include "process.h"
++ #include "thread.h"
++ 
+++#ifdef __PROSPERO__
+++/* Fault-safe, virtual_mutex-free copy for the title process itself (which hosts
+++ * wineserver.prx). Uses two lazy persistent FDs guarded by a mutex; chunks of
+++ * 4096 bytes stay well below FreeBSD's 16 KiB pipe buffer. */
+++static pthread_mutex_t ps5_vm_pipe_lock = PTHREAD_MUTEX_INITIALIZER;
+++static int ps5_vm_pipe[2] = { -1, -1 };
+++
+++static void ps5_vm_pipe_drain_locked( void )
+++{
+++    char scratch[4096];
+++    while (read( ps5_vm_pipe[0], scratch, sizeof(scratch) ) > 0) {}
+++}
+++
+++static int ps5_vm_pipe_init_locked( void )
+++{
+++    if (ps5_vm_pipe[0] >= 0 && ps5_vm_pipe[1] >= 0) return 1;
+++    if (pipe( ps5_vm_pipe ) != 0)
+++    {
+++        ps5_vm_pipe[0] = ps5_vm_pipe[1] = -1;
+++        return 0;
+++    }
+++    fcntl( ps5_vm_pipe[0], F_SETFD, FD_CLOEXEC );
+++    fcntl( ps5_vm_pipe[1], F_SETFD, FD_CLOEXEC );
+++    fcntl( ps5_vm_pipe[0], F_SETFL, O_NONBLOCK );
+++    fcntl( ps5_vm_pipe[1], F_SETFL, O_NONBLOCK );
+++    return 1;
+++}
+++
+++static int ps5_title_vm_rw( client_ptr_t addr, void *buf, data_size_t size,
+++                            int is_write, data_size_t *done )
+++{
+++    data_size_t off = 0;
+++    char *bytes = buf;
+++
+++    *done = 0;
+++    if (!addr || !buf || !size) return 0;
+++    if (addr + size < addr) return 0;
+++
+++    pthread_mutex_lock( &ps5_vm_pipe_lock );
+++    if (!ps5_vm_pipe_init_locked())
+++    {
+++        pthread_mutex_unlock( &ps5_vm_pipe_lock );
+++        return 0;
+++    }
+++    while (off < size)
+++    {
+++        data_size_t chunk = size - off;
+++        data_size_t got = 0;
+++        ssize_t n;
+++        if (chunk > 4096) chunk = 4096;
+++
+++        if (!is_write)
+++        {
+++            do n = write( ps5_vm_pipe[1], (const void *)(uintptr_t)(addr + off), chunk );
+++            while (n < 0 && errno == EINTR);
+++            if (n <= 0) { ps5_vm_pipe_drain_locked(); break; }
+++            while (got < (data_size_t)n)
+++            {
+++                ssize_t r;
+++                do r = read( ps5_vm_pipe[0], bytes + off + got, (data_size_t)n - got );
+++                while (r < 0 && errno == EINTR);
+++                if (r <= 0) { ps5_vm_pipe_drain_locked(); break; }
+++                got += (data_size_t)r;
+++            }
+++            off += got;
+++            if (got < chunk) break;
+++        }
+++        else
+++        {
+++            do n = write( ps5_vm_pipe[1], bytes + off, chunk );
+++            while (n < 0 && errno == EINTR);
+++            if (n <= 0) { ps5_vm_pipe_drain_locked(); break; }
+++            while (got < (data_size_t)n)
+++            {
+++                ssize_t r;
+++                do r = read( ps5_vm_pipe[0], (void *)(uintptr_t)(addr + off + got), (data_size_t)n - got );
+++                while (r < 0 && errno == EINTR);
+++                if (r <= 0) { ps5_vm_pipe_drain_locked(); break; }
+++                got += (data_size_t)r;
+++            }
+++            off += got;
+++            if (got < chunk) break;
+++        }
+++    }
+++    pthread_mutex_unlock( &ps5_vm_pipe_lock );
+++    *done = off;
+++    return 1;
+++}
+++#endif
+++
++ /* read data from a process memory space */
++ int read_process_memory( struct process *process, client_ptr_t addr, data_size_t size, char *data )
++ {
+++#ifdef __PROSPERO__
+++    data_size_t done = 0;
+++    if (process->unix_pid != -1 && process->unix_pid == getpid())
+++    {
+++        if (ps5_title_vm_rw( addr, data, size, 0, &done ) && done > 0)
+++        {
+++            if (done < size) set_error( STATUS_PARTIAL_COPY );
+++            return (int)done;
+++        }
+++        set_error( STATUS_PARTIAL_COPY );
+++        return 0;
+++    }
+++    set_error( STATUS_ACCESS_DENIED );
+++    return 0;
+++#endif
++     int fd;
++ 
++     /* check for overflow */
++@@ -275,6 +383,18 @@ int write_process_memory( struct process *process, client_ptr_t addr, data_size_t size, const char *data )
++ {
++     int fd;
++ 
+++#ifdef __PROSPERO__
+++    data_size_t done = 0;
+++    if (process->unix_pid != -1 && process->unix_pid == getpid())
+++    {
+++        if (ps5_title_vm_rw( addr, (void *)data, size, 1, &done ) && done == size)
+++            return 1;
+++        set_error( STATUS_PARTIAL_COPY );
+++        return 0;
+++    }
+++    set_error( STATUS_ACCESS_DENIED );
+++    return 0;
+++#endif
++     /* check for overflow */
++     if (addr + size < addr)
++     {
++-- 
++2.43.0

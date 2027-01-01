@@ -1,0 +1,11 @@
+[Launcher]
+; Executable inside the GTA V folder (or full Windows path).
+Exe=RAGEPluginHook.exe
+; Optional extra arguments passed to RAGEPluginHook.exe.
+Args=
+; Wait until GTA5.exe owns this window class before launching RPH.
+WaitWindowClass=grcWindow
+; Extra settle delay (ms) after the game window appears.
+DelayMs=5000
+; Maximum wait for the game window (ms) before continuing anyway.
+TimeoutMs=120000
