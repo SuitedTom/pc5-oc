@@ -37,7 +37,8 @@
 #
 # PC5_RELEASE=DIR puts the app there instead of release/ (on a shared build machine, say
 # /mnt/media/builder/releases/PC5); PC5_BUILD_DIR=DIR builds there instead of .build/.
-# PC5_ZINK_JOBS sets Zink's jobs (default 2).
+# PC5_ZINK_JOBS sets Zink's jobs (default 2). PC5_BUILD_NUMBER=8 makes the version's last
+# number 8 (title/pc5.h's 1.0.0 is 1.0.8 then): GitHub's build gives its run's.
 #
 # On Debian 13 or Ubuntu 24.04 (x86-64) with tools/packages.txt installed it runs here, as
 # root or a user who can write the repo; anywhere else it runs itself inside
@@ -141,6 +142,12 @@ VKD3D_SOURCE_COMMIT=3b10bd7a7ec6a7347e616cf8bea59333afec2255   # tag v3.0.1, the
 VKD3D_NAME=3.0.1-pc5.1
 
 TITLE=PPSA99018
+# PC5 Private's version (title/pc5.h), its last number the build's where there is one.
+app_version=$(sed -n 's/^#define PC5_VERSION "\(.*\)"/\1/p' "$here/title/pc5.h")
+if [[ -n ${PC5_BUILD_NUMBER:-} ]]; then
+    [[ $PC5_BUILD_NUMBER =~ ^[1-9][0-9]*$ ]] || { echo "build.sh: PC5_BUILD_NUMBER is a number, not $PC5_BUILD_NUMBER" >&2; exit 2; }
+    app_version=${app_version%.*}.$PC5_BUILD_NUMBER
+fi
 STEPS="sources title radv tools hostwine wineps5 dxvk vkd3d zink package app bundle"
 # The pieces with a key: built again only when it changes. GitHub's build keeps what each
 # leaves (paths) under its key, and builds only the pieces whose key it hasn't kept.
@@ -158,7 +165,8 @@ if [[ -z ${PC5_IN_IMAGE:-} ]] && ! supported; then
     mkdir -p "$B" "$release"
     docker build -q -t pc5-build "$here/tools" >/dev/null
     exec docker run --rm -v "$here:/PC5" -v "$release:$release" -v "$B:$B" -w /PC5 -e PC5_IN_IMAGE=1 \
-        -e PC5_RELEASE="$release" -e PC5_BUILD_DIR="$B" -e PC5_ZINK_JOBS="${PC5_ZINK_JOBS:-2}" pc5-build tools/build.sh "$@"
+        -e PC5_RELEASE="$release" -e PC5_BUILD_DIR="$B" -e PC5_ZINK_JOBS="${PC5_ZINK_JOBS:-2}" \
+        -e PC5_BUILD_NUMBER="${PC5_BUILD_NUMBER:-}" pc5-build tools/build.sh "$@"
 fi
 
 export LC_ALL=C TZ=UTC
@@ -500,7 +508,7 @@ step_title() {
     /usr/lib/llvm-18/bin/llvm-ar rcs "$tls/libmbedtls-pc5.a" "$tls"/*.o
     sources=$(cd "$PW" && ls native/pc5*.c | tr '\n' ' ')
     (cd "$PW" && PW_TITLE_ID=$TITLE PW_LAPY_DIR=$helper PW_EXTRA_SOURCES="$sources" \
-        PW_EXTRA_CFLAGS="-DPW_PC5=1 -DFRIBIDI_LIB_STATIC -I$bidi_source/lib -I$bidi_source/pc5-config -DPC5_VIDEO_FFMPEG=1 -DPC5_FFMPEG_EAGAIN=$video_eagain -I$video_ffmpeg/include -I$PW/wine/ps5 -I$mbedtls/include $config" \
+        PW_EXTRA_CFLAGS="-DPW_PC5=1 -DPC5_VERSION=\"$app_version\" -DFRIBIDI_LIB_STATIC -I$bidi_source/lib -I$bidi_source/pc5-config -DPC5_VIDEO_FFMPEG=1 -DPC5_FFMPEG_EAGAIN=$video_eagain -I$video_ffmpeg/include -I$PW/wine/ps5 -I$mbedtls/include $config" \
         PW_EXTRA_LIBS="$bidi/libfribidi-pc5.a $tls/libmbedtls-pc5.a $B/video_ffmpeg_shim.o $video_ffmpeg/lib/libavformat.a $video_ffmpeg/lib/libavcodec.a $video_ffmpeg/lib/libswscale.a $B/video-avutil.a --wrap=pthread_create --version-script=$B/video-local.map" \
         PS5_NATIVE_FOUNDATION="$foundation" PW_FOUNDATION_READY=1 tools/build_native.sh)
     # The loader for a program a game starts, a process of its own (title/pc5_children.h):
@@ -866,7 +874,7 @@ EOF_SOURCES
     # (title/pc5_tile.c): it must be where PC5 looks for it.
     python3 "$here/tools/lapy-title.py" "$app/lapy.elf" PPSA99437
     stage "zipping the app"
-    python3 "$here/tools/make-app.py" "$app" "$release/$TITLE.zip" --repo "$here" --pw "$PW"
+    python3 "$here/tools/make-app.py" "$app" "$release/$TITLE.zip" --repo "$here" --pw "$PW" --version "$app_version"
     # Wine Mono's source (300 MB) is released beside the app, as it came: a file of its own.
     ln -f "$B/downloads/wine-mono-$MONO_VERSION-src.tar.xz" "$release/" 2>/dev/null ||
         cp "$B/downloads/wine-mono-$MONO_VERSION-src.tar.xz" "$release/"
@@ -1036,7 +1044,8 @@ ci)
         printf '%s_paths<<EOF_PATHS\n%s\nEOF_PATHS\n' "$piece" "$(paths_of "$piece")"
         printf '%s_work<<EOF_PATHS\n%s\nEOF_PATHS\n' "$piece" "$(work_of "$piece")"
     done
-    echo "version=$(sed -n 's/^#define PC5_VERSION "\(.*\)"/\1/p' "$here/title/pc5.h")"
+    echo "version=$app_version"
+    echo "base=$(sed -n 's/^#define PC5_BASE_VERSION "\(.*\)"/\1/p' "$here/title/pc5.h")"
     exit 0 ;;
 esac
 

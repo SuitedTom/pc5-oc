@@ -31,7 +31,7 @@ void pc5_settings_default(Pc5Settings *settings)
     settings->triggers = PC5_TRIGGERS_OFF;
     settings->trigger_rumble = 100;
     settings->trigger_resistance = 50;
-    settings->check_updates = 1;
+    settings->check_updates = settings->pc5_check_updates = 1;
     settings->keep_logs = 0;
     settings->compatibility_tab = 1;
     settings->github_notices = 0;
@@ -89,12 +89,45 @@ int pc5_volume_next(int value, int step)
     return value;
 }
 
+/* PC5 Private's own two (pc5_settings.h), in a file the original PC5 doesn't use. */
+static int own_path(const char *root, char *out, size_t size)
+{
+    return pc5_format(out, size, "%s/pc5/private-settings.txt", root);
+}
+
+static void own_load(const char *root, Pc5Settings *settings)
+{
+    char path[PC5_PATH], name[32], value[32];
+    Pc5Buf text = { 0 };
+
+    if (!own_path(root, path, sizeof(path)) && !pc5_read_file(path, &text, 4096))
+        for (const char *line = (const char *)text.data, *next; line && *line; line = next) {
+            next = strchr(line, '\n');
+            if (next) next++;
+            if (*line == '#' || sscanf(line, " %31[a-z_] = %31[a-z]", name, value) != 2) continue;
+            if (!strcmp(name, "check_updates")) settings->check_updates = on_off(value, settings->check_updates);
+            else if (!strcmp(name, "test_versions")) settings->test_versions = on_off(value, settings->test_versions);
+        }
+    pc5_buf_free(&text);
+}
+
+static int own_save(const char *root, const Pc5Settings *settings)
+{
+    char path[PC5_PATH], text[256];
+    int length = snprintf(text, sizeof(text),
+                          "# PC5 Private's own settings. The rest are in settings.txt, which PC5 uses too.\n"
+                          "check_updates = %s\ntest_versions = %s\n",
+                          settings->check_updates ? "on" : "off", settings->test_versions ? "on" : "off");
+    return own_path(root, path, sizeof(path)) ? -1 : pc5_write_file(path, text, (size_t)length);
+}
+
 int pc5_settings_load(const char *root, Pc5Settings *settings)
 {
     char path[PC5_PATH];
     Pc5Buf text = { 0 };
 
     pc5_settings_default(settings);
+    own_load(root, settings);
     if (pc5_format(path, sizeof(path), "%s/pc5/settings.txt", root) || pc5_read_file(path, &text, 16 * 1024)) {
         pc5_buf_free(&text);
         return -1;
@@ -163,8 +196,8 @@ int pc5_settings_load(const char *root, Pc5Settings *settings)
             settings->light_bar = (Pc5Light)pick(value, light_keys, PC5_LIGHTS, (int)settings->light_bar);
         else if (!strcmp(name, "triggers"))
             settings->triggers = (Pc5Triggers)pick(value, trigger_keys, PC5_TRIGGERS_COUNT, (int)settings->triggers);
-        else if (!strcmp(name, "check_updates")) settings->check_updates = on_off(value, settings->check_updates);
-        else if (!strcmp(name, "test_versions")) settings->test_versions = on_off(value, settings->test_versions);
+        else if (!strcmp(name, "check_updates")) settings->pc5_check_updates = on_off(value, settings->pc5_check_updates);
+        else if (!strcmp(name, "test_versions")) settings->pc5_test_versions = on_off(value, settings->pc5_test_versions);
         else if (!strcmp(name, "keep_logs")) settings->keep_logs = on_off(value, settings->keep_logs);
         else if (!strcmp(name, "compatibility_tab"))
             settings->compatibility_tab = on_off(value, settings->compatibility_tab);
@@ -216,19 +249,20 @@ int pc5_settings_save(const char *root, const Pc5Settings *settings)
                       corner_keys[settings->fps_corner % PC5_CORNERS], overlay_size_keys[settings->overlay_size % PC5_OVERLAY_SIZES],
                       settings->vibration,
                       light_keys[settings->light_bar % PC5_LIGHTS], trigger_keys[settings->triggers % PC5_TRIGGERS_COUNT],
-                      settings->trigger_rumble, settings->trigger_resistance, settings->check_updates ? "on" : "off",
+                      settings->trigger_rumble, settings->trigger_resistance, settings->pc5_check_updates ? "on" : "off",
                       settings->keep_logs ? "on" : "off", settings->startup_sound, settings->startup_volume,
                       settings->ftp_server ? "on" : "off", settings->web_page ? "on" : "off", settings->remote_user,
                       settings->remote_password, settings->language[0] ? settings->language : "system",
                       settings->keyboard_us ? "us" : "auto", settings->high_refresh ? "on" : "off",
-                      check_keys[settings->copy_check % PC5_CHECKS], settings->test_versions ? "on" : "off",
+                      check_keys[settings->copy_check % PC5_CHECKS], settings->pc5_test_versions ? "on" : "off",
                       settings->other_programs ? "on" : "off",
                       settings->compatibility_tab ? "on" : "off", settings->github_notices);
     for (int i = 0; i < PC5_PICTURE_SOURCES && length > 0 && (size_t)length < sizeof(text); i++)
         length += snprintf(text + length, sizeof(text) - (size_t)length, "pictures_%s = %s\n", pc5_picture_source_key(i),
                            settings->pictures_off & (1u << i) ? "off" : "on");
     if (length < 0 || (size_t)length >= sizeof(text)) return -1;
-    return pc5_write_file(path, text, (size_t)length);
+    int failed = pc5_write_file(path, text, (size_t)length);
+    return own_save(root, settings) || failed ? -1 : 0;
 }
 
 const char *pc5_corner_name(Pc5Corner corner) { return corner_names[corner % PC5_CORNERS]; }

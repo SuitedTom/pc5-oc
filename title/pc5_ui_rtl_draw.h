@@ -51,6 +51,16 @@ static inline int rtl_wordmark(Pc5Canvas *c,const Pc5Fonts *fonts,Pc5Face face,i
  pc5_text(c,fonts,face,x+first+1,y,five,"5",0,0);
  return width;
 }
+/* PC5 Private's own name, the brand with its word after it: one LTR object too. */
+static inline int rtl_own_wordmark(Pc5Canvas *c,const Pc5Fonts *fonts,Pc5Face face,int x,int y,uint32_t pc,uint32_t five)
+{
+ int first=pc5_text_width(fonts,face,"PC"),word=first+1+pc5_text_width(fonts,face,"5")+14,width=word+pc5_text_width(fonts,face,"Private");
+ x=(int)rtl_box(c,(float)x,(float)width);
+ pc5_text(c,fonts,face,x,y,pc,"PC",0,0);
+ pc5_text(c,fonts,face,x+first+1,y,five,"5",0,0);
+ pc5_text(c,fonts,face,x+word,y,pc,"Private",0,0);
+ return width;
+}
 #define pc5_round_rect(...) rtl_rect(__VA_ARGS__)
 #define pc5_round_frame(...) rtl_frame(__VA_ARGS__)
 #define pc5_round_frame_graded(...) rtl_graded(__VA_ARGS__)

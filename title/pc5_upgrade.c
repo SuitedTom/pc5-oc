@@ -30,9 +30,11 @@ enum {
 };
 
 #define PREFIX PC5_TITLE_ID "/"
-/* In the work folder: what makes it PC5's (nothing else there is deleted), the
- * release's names, and the journal that says files are being put in place. */
-#define WORK_NAME "pc5-update"
+/* The work folder's name at the top of a drive: not the original PC5's (pc5-update), which may
+ * be on the console too and looks after its own. In the work folder: what makes it PC5's
+ * (nothing else there is deleted), the release's names, and the journal that says files are
+ * being put in place. */
+#define WORK_NAME "pc5-private-update"
 #define MARKER "pc5-update.txt"
 #define LIST "files.txt"
 #define JOURNAL "replacing.txt"
@@ -150,10 +152,10 @@ int pc5_upgrade_find(const Pc5UpgradeConfig *config, char *folder, size_t size, 
     return found.count == 1 ? 0 : found.count ? -2 : -1;
 }
 
-/* A drive's work folder: root/pc5/update on /data, <drive>/pc5-update elsewhere. */
+/* A drive's work folder: root/pc5/private-update on /data, <drive>/pc5-private-update elsewhere. */
 static int drive_work(const Pc5UpgradeConfig *config, const char *drive, char *work, size_t size)
 {
-    int r = !strcmp(drive, "/data") && config->root ? pc5_format(work, size, "%s/pc5/update", config->root)
+    int r = !strcmp(drive, "/data") && config->root ? pc5_format(work, size, "%s/pc5/private-update", config->root)
                                                     : pc5_format(work, size, "%s/" WORK_NAME, drive);
     if (r) work[0] = 0;   /* never a cut-short path: it is deleted later */
     return r;
@@ -1276,19 +1278,19 @@ static int run(Pc5Upgrade *upgrade, char *work, size_t work_size)
     if (update.state == PC5_UPDATE_FAILED || update.state == PC5_UPDATE_UNKNOWN)
         return fail(upgrade, N_("GitHub didn't answer. Is the console online?"));
     if (update.state != PC5_UPDATE_AVAILABLE)
-        return fail(upgrade, N_("You already have the newest PC5 (%s)."), PC5_VERSION);
+        return fail(upgrade, N_("You already have the newest PC5 Private (%s)."), PC5_VERSION);
     pc5_copy(upgrade->version, sizeof(upgrade->version), update.version);
     if (!update.asset_url[0] || !config->http.download)
-        return fail(upgrade, N_("PC5 %s's release on GitHub has no %s.zip to install. Download it from GitHub instead."),
+        return fail(upgrade, N_("PC5 Private %s's release on GitHub has no %s.zip to install. Download it from GitHub instead."),
                     update.version, PC5_TITLE_ID);
     rc = pc5_upgrade_find(config, upgrade->folder, sizeof(upgrade->folder), other, sizeof(other));
     if (rc == -2)
         return fail(upgrade, N_("PC5 is on the console more than once (%.200s and %.200s), so it can't tell which to "
-                             "update. Delete the copy you don't use, or install PC5 %s from GitHub as before."),
+                             "update. Delete the copy you don't use, or install PC5 Private %s from GitHub as before."),
                     upgrade->folder, other, update.version);
     if (rc)
         return fail(upgrade, N_("PC5's folder wasn't found on the console's drives (in homebrew, etaHEN/games or at the "
-                             "top of a drive). Install PC5 %s from GitHub as before."), update.version);
+                             "top of a drive). Install PC5 Private %s from GitHub as before."), update.version);
     note(config, "PC5 update version=%s folder=%s size=%llu sha256=%s update_zip=%llu", update.version, upgrade->folder,
          (unsigned long long)update.asset_size, update.asset_sha256[0] ? update.asset_sha256 : "-",
          (unsigned long long)(update.delta_url[0] ? update.delta_size : 0));
@@ -1388,7 +1390,7 @@ static int run(Pc5Upgrade *upgrade, char *work, size_t work_size)
         upgrade->partial = 1;
         note(config, "PC5 update not finished: %s", why);
         return fail(upgrade, N_("%.120s Close PC5 and open it again: it finishes the update then. If it still can't, "
-                             "install PC5 %s from GitHub."), why, update.version);
+                             "install PC5 Private %s from GitHub."), why, update.version);
     }
     refresh_registered(config, upgrade->folder);
     unlink(journal);

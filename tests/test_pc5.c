@@ -3599,7 +3599,20 @@ static void test_settings(void)
     set.compatibility_tab = 0;
     CHECK(!pc5_settings_save(dir, &set), "saved");
     CHECK(!pc5_settings_load(dir, &back) && !memcmp(&set, &back, sizeof(set)), "read back the same");
+    /* PC5 Private's updates are its own setting: the original PC5, which has settings.txt too,
+     * keeps its answers there, and neither's change the other's. */
+    path(file, sizeof(file), "%s/pc5/private-settings.txt", dir);
+    CHECK(file_holds_text(file, "check_updates = off\ntest_versions = off\n"), "its updates in a file of its own");
     path(file, sizeof(file), "%s/pc5/settings.txt", dir);
+    CHECK(file_holds_text(file, "check_updates = on\n") && file_holds_text(file, "test_versions = off\n"),
+          "the original PC5's as they were");
+    write_text(file, "fps = on\ncheck_updates = off\ntest_versions = on\n");
+    CHECK(!pc5_settings_load(dir, &back) && back.fps && !back.check_updates && !back.test_versions &&
+          !back.pc5_check_updates && back.pc5_test_versions, "the original PC5's answers aren't PC5 Private's");
+    back.check_updates = back.test_versions = 1;
+    CHECK(!pc5_settings_save(dir, &back) && file_holds_text(file, "check_updates = off\n") &&
+          file_holds_text(file, "test_versions = on\n") && !pc5_settings_load(dir, &back) && back.check_updates &&
+          back.test_versions && !back.pc5_check_updates && back.pc5_test_versions, "nor changed with them");
     write_text(file, "fps = maybe\nfps_corner = middle\nnonsense line\nvibration = off\nlight_bar = console\n"
                      "trigger_rumble = 30\ntrigger_resistance = 0\ntriggers = both\n");
     CHECK(!pc5_settings_load(dir, &back) && !back.fps && back.fps_corner == PC5_CORNER_TOP_RIGHT && !back.vibration &&
@@ -3739,7 +3752,24 @@ static void test_update(void)
     pc5_update_check(&http, "1.0.0", &update);
     CHECK(update.state == PC5_UPDATE_AVAILABLE && !strcmp(update.version, "1.1.0") && !strcmp(net.last, PC5_RELEASES_LIST_API),
           "a test version: %d %s %s", (int)update.state, update.version, net.last);
+    /* PC5 Private's builds before it had a version of its own ("v2.7.4.7": PC5's, and the build)
+     * don't count, though their numbers are higher: not in the list, nor as the latest release. */
+    net.release = "[{\"tag_name\":\"v2.7.4.7\",\"prerelease\":true},{\"tag_name\":\"v1.0.9\",\"prerelease\":true},"
+                  "{\"tag_name\":\"v1.0.10\",\"prerelease\":true},{\"tag_name\":\"v2.7.4.6\",\"prerelease\":true},"
+                  "{\"tag_name\":\"v3.0.0-test\"},{\"tag_name\":\"v4.\"},{\"tag_name\":\"v5.0\"},{\"tag_name\":\"nightly\"}]";
+    pc5_update_check(&http, "1.0.9", &update);
+    CHECK(update.state == PC5_UPDATE_AVAILABLE && !strcmp(update.version, "1.0.10"), "its own versions only: %d %s",
+          (int)update.state, update.version);
+    pc5_update_check(&http, "1.0.10", &update);
+    CHECK(update.state == PC5_UPDATE_CURRENT, "the newest of its own: %d %s", (int)update.state, update.version);
+    net.release = "[{\"tag_name\":\"v2.7.4.7\"},{\"tag_name\":\"v2.7.4.6\"}]";
+    pc5_update_check(&http, "1.0.0", &update);
+    CHECK(update.state == PC5_UPDATE_NONE && !update.version[0], "none of its own yet: %d %s", (int)update.state, update.version);
     pc5_update_track(0);
+    net.release = "{\"tag_name\":\"v2.7.4.1\",\"html_url\":\"https://github.com/SuitedTom/pc5-oc/releases/tag/v2.7.4.1\"}";
+    pc5_update_check(&http, "1.0.0", &update);
+    CHECK(update.state == PC5_UPDATE_NONE && !update.version[0], "nor as the latest release: %d %s", (int)update.state,
+          update.version);
     net.release = "not json";
     net.offline = 1;
     pc5_update_check(&http, "1.0.0", &update);
@@ -3756,6 +3786,17 @@ static void test_update(void)
     pc5_update_load(dir, &back);
     CHECK(back.checked == memory.checked && !strcmp(back.told, "9.0.0") && back.last.state == PC5_UPDATE_AVAILABLE &&
           !strcmp(back.last.version, "9.0.0"), "read back");
+    /* The original PC5 keeps its own beside it, in the folder they share. */
+    {
+        char file[PC5_PATH];
+        path(file, sizeof(file), "%s/pc5/private-update.txt", dir);
+        CHECK(pc5_is_file(file), "in PC5 Private's own file");
+        path(file, sizeof(file), "%s/pc5/update.txt", dir);
+        CHECK(!pc5_exists(file), "not in the original PC5's");
+        write_text(file, "checked = 1792691250\ntold = 2.7.6\nstate = available\nlatest = 2.7.6\nurl = -\n");
+        pc5_update_load(dir, &back);
+        CHECK(!strcmp(back.last.version, "9.0.0"), "whose answer it doesn't take for its own: %s", back.last.version);
+    }
 }
 
 
@@ -3974,18 +4015,18 @@ static void test_upgrade(void)
         CHECK(!strcmp(update.delta_url, TEST_UPDATE_URL) && !update.delta_sha256[0], "one without a digest has none");
         /* The notes name the release it holds the changes since: only for that one. */
         CHECK(!strcmp(update.delta_from, PC5_VERSION) && pc5_update_small(&update, PC5_VERSION) &&
-              !pc5_update_small(&update, "1.0.0"), "made from this PC5: %s", update.delta_from);
-        update_from = "v1.0.0";
+              !pc5_update_small(&update, "0.9.0"), "made from this PC5: %s", update.delta_from);
+        update_from = "v0.9.0";
         release_json_with(other, sizeof(other), "v99.0.0", (uint64_t)st.st_size, digest, 1234, "", TEST_UPDATE_URL);
         pc5_update_check(&config.http, PC5_VERSION, &update);
-        CHECK(!strcmp(update.delta_from, "1.0.0") && !pc5_update_small(&update, PC5_VERSION) &&
-              pc5_update_small(&update, "1.0.0"), "made from another: %s", update.delta_from);
+        CHECK(!strcmp(update.delta_from, "0.9.0") && !pc5_update_small(&update, PC5_VERSION) &&
+              pc5_update_small(&update, "0.9.0"), "made from another: %s", update.delta_from);
         /* 1.9.7's release said it with the update zip's label instead. */
         update_from = NULL;
-        update_label = "from 1.0.0";
+        update_label = "from 0.9.0";
         release_json_with(other, sizeof(other), "v99.0.0", (uint64_t)st.st_size, digest, 1234, "", TEST_UPDATE_URL);
         pc5_update_check(&config.http, PC5_VERSION, &update);
-        CHECK(!strcmp(update.delta_from, "1.0.0"), "a label as 1.9.7's release has it: %s", update.delta_from);
+        CHECK(!strcmp(update.delta_from, "0.9.0"), "a label as 1.9.7's release has it: %s", update.delta_from);
         update_label = "PPSA11018-update.zip";
         release_json_with(other, sizeof(other), "v99.0.0", (uint64_t)st.st_size, digest, 1234, "", TEST_UPDATE_URL);
         pc5_update_check(&config.http, PC5_VERSION, &update);
@@ -4003,11 +4044,11 @@ static void test_upgrade(void)
      * not PC5's work folder either (no marker), so nothing deletes it. */
     {
         char copy[PC5_PATH], command[4 * PC5_PATH];
-        path(copy, sizeof(copy), "%s/pc5-update", usb0);
+        path(copy, sizeof(copy), "%s/pc5-private-update", usb0);
         snprintf(command, sizeof(command), "cp -r '%s' '%s'", folder, copy);
         run(command);
         CHECK(!pc5_upgrade_find(&config, found, sizeof(found), other, sizeof(other)) && !strcmp(found, folder),
-              "a pc5-update folder isn't PC5's: %s", found);
+              "a pc5-private-update folder isn't PC5's: %s", found);
         CHECK(!pc5_upgrade_tidy(&config, NULL, 0) && pc5_is_dir(copy), "and nothing deletes it");
         upgrade.config = config;
         pc5_upgrade_run(&upgrade);
@@ -4118,7 +4159,7 @@ static void test_upgrade(void)
     CHECK(atomic_load(&upgrade.step) == PC5_UPGRADE_FAILED && strstr(upgrade.error, "Move it") && !upgrade.partial &&
           file_is(found, "PC5 OLD EBOOT\n") && file_is(file, "a player's file"), "a folder in the way at the top: %s",
           upgrade.error);
-    path(found, sizeof(found), "%s/pc5-update", usb0);
+    path(found, sizeof(found), "%s/pc5-private-update", usb0);
     CHECK(!pc5_exists(found), "and nothing kept");
     {
         char command[3 * PC5_PATH];
@@ -4148,7 +4189,7 @@ static void test_upgrade(void)
     CHECK(!pc5_exists(file), "nothing made that the release doesn't have");
     path(file, sizeof(file), "%s/pc5/data/a.bin", folder);
     CHECK(file_is(file, "a"), "a file in a folder's place moved away, and the folder's file kept");
-    path(file, sizeof(file), "%s/pc5-update", usb0);
+    path(file, sizeof(file), "%s/pc5-private-update", usb0);
     CHECK(!pc5_exists(file), "the work folder deleted");
     path(file, sizeof(file), "%s/appmeta/PPSA11018/icon0.png", user);
     CHECK(file_is(file, "new icon"), "the console's copy of the icon");
@@ -4194,7 +4235,7 @@ static void test_upgrade(void)
     CHECK(atomic_load(&upgrade.step) == PC5_UPGRADE_FAILED && strstr(upgrade.error, "newest"), "nothing newer: %s",
           upgrade.error);
     release_json(json, sizeof(json), "v99.0.0", (uint64_t)st.st_size, digest);
-    path(found, sizeof(found), "%s/pc5-update", usb0);
+    path(found, sizeof(found), "%s/pc5-private-update", usb0);
     CHECK(!pc5_exists(found), "nothing left behind");
 
     /* Stopped while downloading, on the worker thread. */
@@ -4217,7 +4258,7 @@ static void test_upgrade(void)
     {
         char work[PC5_PATH], usb1[PC5_PATH], moved[PC5_PATH], finished[32], command[4 * PC5_PATH], old_mark[48],
             new_mark[48], text[1024];
-        path(work, sizeof(work), "%s/pc5-update", usb0);
+        path(work, sizeof(work), "%s/pc5-private-update", usb0);
         path(file, sizeof(file), "%s/pc5-update.txt", work);
         write_text(file, "PC5's update work folder.\n");
         path(file, sizeof(file), "%s/files.txt", work);
@@ -4255,12 +4296,12 @@ static void test_upgrade(void)
         CHECK(file_is(moved, "PC5 NEWER EBOOT\n"), "the new eboot put in place");
         path(moved, sizeof(moved), "%s/homebrew/PPSA11018/pc5/fonts.bin", usb1);
         CHECK(file_is(moved, "newer fonts"), "what was in place stays");
-        path(moved, sizeof(moved), "%s/pc5-update", usb1);
+        path(moved, sizeof(moved), "%s/pc5-private-update", usb1);
         CHECK(!pc5_exists(moved), "then the work folder deleted");
         path(moved, sizeof(moved), "%s/appmeta/PPSA11018/icon0.png", user);
         CHECK(file_is(moved, "newer icon"), "and the console's copies brought up to date");
         /* A journal it can't finish: everything kept for the next try. */
-        path(work, sizeof(work), "%s/pc5-update", usb1);
+        path(work, sizeof(work), "%s/pc5-private-update", usb1);
         path(file, sizeof(file), "%s/pc5-update.txt", work);
         write_text(file, "PC5's update work folder.\n");
         path(file, sizeof(file), "%s/files.txt", work);
@@ -4469,7 +4510,7 @@ static void test_upgrade_delta(void)
     CHECK(file_is(file, "mine"), "the player's file at the top stays");
     path(file, sizeof(file), "%s/mystuff/keep.txt", folder);
     CHECK(file_is(file, "mine too"), "and the player's folder");
-    path(file, sizeof(file), "%s/pc5-update", usb0);
+    path(file, sizeof(file), "%s/pc5-private-update", usb0);
     CHECK(!pc5_exists(file), "the work folder deleted");
 
     /* Each way the update zip can't be used: the whole app instead, which updates as before. */
@@ -4527,7 +4568,7 @@ static void test_upgrade_delta(void)
     /* More than one release behind (the update zip holds the changes since another): the
      * whole app at once, the update zip not downloaded. */
     make_installed(app, folder);
-    update_from = "1.0.0";
+    update_from = "0.9.0";
     release_json_with(json, sizeof(json), "v99.0.0", (uint64_t)full_st.st_size, full_digest,
                       (uint64_t)small_st.st_size, small_digest, TEST_UPDATE_URL);
     net.zip_downloads = net.update_downloads = 0;
@@ -4535,7 +4576,7 @@ static void test_upgrade_delta(void)
     pc5_upgrade_run(&upgrade);
     path(file, sizeof(file), "%s/eboot.bin", folder);
     CHECK(atomic_load(&upgrade.step) == PC5_UPGRADE_DONE && file_is(file, "PC5 DELTA EBOOT\n") &&
-              net.zip_downloads == 1 && net.update_downloads == 0 && strstr(delta_log, "the changes since 1.0.0"),
+              net.zip_downloads == 1 && net.update_downloads == 0 && strstr(delta_log, "the changes since 0.9.0"),
           "more than one release behind: the whole app only: %d %s (%d %d) %s", atomic_load(&upgrade.step), upgrade.error,
           net.update_downloads, net.zip_downloads, delta_log);
     update_from = PC5_VERSION;
@@ -4576,17 +4617,17 @@ static void test_upgrade_delta(void)
     snprintf(command, sizeof(command), "rm -f '%s/win/wine/changed.dll' && mkdir -p '%s/win/wine/changed.dll/sub'", folder,
              folder);
     run(command);
-    path(delta_trap, sizeof(delta_trap), "%s/pc5-update/old", usb0);
+    path(delta_trap, sizeof(delta_trap), "%s/pc5-private-update/old", usb0);
     pc5_upgrade_run(&upgrade);
     delta_trap[0] = 0;
     path(file, sizeof(file), "%s/eboot.bin", folder);
     char journal[PC5_PATH], licence[PC5_PATH], finished[32];
-    path(journal, sizeof(journal), "%s/pc5-update/replacing.txt", usb0);
+    path(journal, sizeof(journal), "%s/pc5-private-update/replacing.txt", usb0);
     path(licence, sizeof(licence), "%s/LICENSE", folder);
     CHECK(atomic_load(&upgrade.step) == PC5_UPGRADE_FAILED && upgrade.partial && pc5_is_file(journal) &&
           file_is(file, "PC5 OLD EBOOT\n") && file_is(licence, "licence v2"),
           "stopped part way: %d %s", atomic_load(&upgrade.step), upgrade.error);
-    path(file, sizeof(file), "%s/pc5-update/old", usb0);
+    path(file, sizeof(file), "%s/pc5-private-update/old", usb0);
     unlink(file);
     CHECK(pc5_upgrade_tidy(&config, finished, sizeof(finished)) == 1 && !strcmp(finished, "99.0.0"),
           "finished as PC5 opens: %s", finished);
@@ -4598,7 +4639,7 @@ static void test_upgrade_delta(void)
     CHECK(file_is(file, manifest), "and its list");
     path(file, sizeof(file), "%s/pc5/stale.txt", folder);
     CHECK(!pc5_exists(file), "and the stale file gone");
-    path(file, sizeof(file), "%s/pc5-update", usb0);
+    path(file, sizeof(file), "%s/pc5-private-update", usb0);
     CHECK(!pc5_exists(file), "and the work folder");
 }
 
@@ -7309,7 +7350,7 @@ static void test_home(void)
     path(file, sizeof(file), "%s/%s/forwarder.json", tiles, id);
     CHECK(has_text(file, "\"target\": \"" PC5_TITLE_ID "\"") && has_text(file, "\"--rom\"") &&
           has_text(file, "\"neon\"") && has_text(file, "\"--exit-after-game\"") &&
-          has_text(file, "\"format\": \"ps5-forwarder/1\"") && has_text(file, "PC5 " PC5_VERSION),
+          has_text(file, "\"format\": \"ps5-forwarder/1\"") && has_text(file, "PC5 Private " PC5_VERSION),
           "it starts PC5 with the game, closing after it");
     path(file, sizeof(file), "%s/%s/sce_sys/param.json", tiles, id);
     CHECK(has_text(file, "\"titleName\": \"Neon Drift\"") && has_text(file, id) &&
@@ -9726,7 +9767,7 @@ static void test_screens(const char *fonts)
     console.notifications = 0;   /* the GitHub account notice as PC5 opened aside */
     press(ui, PC5_KEY_ACCEPT, &canvas);
     until_screen(ui, "settings", &canvas);
-    CHECK(console.notifications == 1 && strstr(console.told, "PC5 99.0.0 is available"), "told: %s", console.told);
+    CHECK(console.notifications == 1 && strstr(console.told, "PC5 Private 99.0.0 is available"), "told: %s", console.told);
     press(ui, PC5_KEY_ACCEPT, &canvas);
     until_screen(ui, "settings", &canvas);
     CHECK(console.notifications == 1, "once per release");
@@ -10389,7 +10430,7 @@ static void test_upgrade_screens(const char *fonts)
     CHECK(!strcmp(pc5_ui_screen(ui), "upgrading") && !console.restarts, "still updating");
     net.gate = 0;
     /* Done once the new files are in place and the work folder is gone; then Restart PC5. */
-    path(zip, sizeof(zip), "%s/pc5-update", drive);
+    path(zip, sizeof(zip), "%s/pc5-private-update", drive);
     path(file, sizeof(file), "%s/eboot.bin", folder);
     for (int i = 0; i < 20000 && (pc5_exists(zip) || !file_is(file, "PC5 NEW EBOOT\n")); i++) {
         frames(ui, 0, 0, 1, &canvas);

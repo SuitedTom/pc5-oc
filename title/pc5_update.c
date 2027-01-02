@@ -37,6 +37,20 @@ int pc5_version_compare(const char *a, const char *b)
     }
 }
 
+/* A release with PC5 Private's own version: "v1.0.8", three numbers (pc5_update.h). */
+static int own_release(const char *tag)
+{
+    int numbers = 0;
+    if (*tag == 'v' || *tag == 'V') tag++;
+    for (;; tag++) {
+        size_t digits = strspn(tag, "0123456789");
+        if (!digits) return 0;
+        numbers++;
+        tag += digits;
+        if (*tag != '.') return !*tag && numbers == 3;
+    }
+}
+
 static int test_track;
 
 void pc5_update_track(int test) { test_track = test != 0; }
@@ -65,7 +79,7 @@ void pc5_update_check(const Pc5Http *http, const char *current, Pc5Update *updat
         char best[64] = "";
         for (uint32_t i = 0, item; (item = pc5_json_item(&json, 0, i)); i++) {
             char name[64];
-            if (pc5_json_text(&json, pc5_json_get(&json, item, "tag_name"), name, sizeof(name)) || !name[0]) continue;
+            if (pc5_json_text(&json, pc5_json_get(&json, item, "tag_name"), name, sizeof(name)) || !own_release(name)) continue;
             if (!release || pc5_version_compare(name, best) > 0) {
                 release = item;
                 pc5_copy(best, sizeof(best), name);
@@ -75,6 +89,7 @@ void pc5_update_check(const Pc5Http *http, const char *current, Pc5Update *updat
     }
     if (pc5_json_text(&json, pc5_json_get(&json, release, "tag_name"), tag, sizeof(tag)) || !tag[0])
         goto out;
+    if (!own_release(tag)) { update->state = PC5_UPDATE_NONE; goto out; }
     pc5_copy(update->version, sizeof(update->version), tag[0] == 'v' || tag[0] == 'V' ? tag + 1 : tag);
     if (pc5_json_text(&json, pc5_json_get(&json, release, "name"), update->name, sizeof(update->name)))
         update->name[0] = 0;
@@ -160,9 +175,9 @@ int pc5_update_small(const Pc5Update *update, const char *current)
 void pc5_update_text(const Pc5Update *update, char *out, size_t size)
 {
     switch (update->state) {
-    case PC5_UPDATE_AVAILABLE: pc5_tf(out, size, "PC5 %s is available on GitHub", update->version); break;
-    case PC5_UPDATE_CURRENT: pc5_tf(out, size, "You have the newest PC5 (%s)", PC5_VERSION); break;
-    case PC5_UPDATE_NONE: pc5_tf(out, size, "No PC5 release is published on GitHub yet"); break;
+    case PC5_UPDATE_AVAILABLE: pc5_tf(out, size, "PC5 Private %s is available on GitHub", update->version); break;
+    case PC5_UPDATE_CURRENT: pc5_tf(out, size, "You have the newest PC5 Private (%s)", PC5_VERSION); break;
+    case PC5_UPDATE_NONE: pc5_tf(out, size, "No PC5 Private release is published on GitHub yet"); break;
     case PC5_UPDATE_FAILED: pc5_tf(out, size, "GitHub didn't answer: is the console online?"); break;
     default: pc5_tf(out, size, "Not checked yet"); break;
     }
@@ -176,7 +191,7 @@ void pc5_update_load(const char *root, Pc5UpdateMemory *memory)
     Pc5Buf text = { 0 };
 
     memset(memory, 0, sizeof(*memory));
-    if (pc5_format(path, sizeof(path), "%s/pc5/update.txt", root) || pc5_read_file(path, &text, 4096)) {
+    if (pc5_format(path, sizeof(path), "%s/pc5/private-update.txt", root) || pc5_read_file(path, &text, 4096)) {
         pc5_buf_free(&text);
         return;
     }
@@ -206,7 +221,7 @@ int pc5_update_save(const char *root, const Pc5UpdateMemory *memory)
     int length;
 
     if (pc5_format(path, sizeof(path), "%s/pc5", root) || pc5_mkdirs(path) ||
-        pc5_format(path, sizeof(path), "%s/pc5/update.txt", root))
+        pc5_format(path, sizeof(path), "%s/pc5/private-update.txt", root))
         return -1;
     length = snprintf(text, sizeof(text), "checked = %lld\ntold = %s\nstate = %s\nlatest = %s\nurl = %s\n",
                       (long long)memory->checked, memory->told[0] ? memory->told : "-",

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PC5 updates itself: the newest release's app zip (PPSA11018.zip) from GitHub,
+/* PC5 Private updates itself: the newest release's app zip (PPSA99018.zip) from GitHub,
  * checked against the size and SHA-256 GitHub lists for it, unpacked in a work
  * folder on the same drive as PC5's folder and checked again (each file's CRC-32),
  * then put in place of PC5's files inside that folder. The folder itself stays
@@ -38,7 +38,8 @@ typedef enum Pc5UpgradeStep {
 typedef struct Pc5UpgradeConfig {
     Pc5Http http;               /* get for the release, download for the zip */
     const char *app;            /* where the running PC5's files are seen (its app0) */
-    const char *root;           /* PC5's library (/data/prospero-win): root/pc5/update is the work folder on /data */
+    const char *root;           /* PC5's library (/data/prospero-win): root/pc5/private-update is the work folder on /data
+                                 * (root/pc5/update is the original PC5's, which shares the library) */
     const char *const *drives;  /* where PC5's folder may be, NULL-terminated; NULL: the console's */
     const char *user;           /* the console's copies of the app's sce_sys (/user), NULL for none */
     void (*log)(void *context, const char *line);
@@ -80,7 +81,7 @@ int pc5_upgrade_tidy(const Pc5UpgradeConfig *config, char *finished, size_t size
 int pc5_upgrade_find(const Pc5UpgradeConfig *config, char *folder, size_t size, char *other, size_t other_size);
 
 /* Unpacks the zip at path into folder (made if missing): the files under prefix
- * (which ends in '/': "PPSA11018/"), without it, each checked by its CRC-32; the files and folders
+ * (which ends in '/': "PPSA99018/"), without it, each checked by its CRC-32; the files and folders
  * made 0777. done and total (bytes, both may be NULL) follow it; cancel (may be NULL)
  * stops it; files larger in all than room aren't unpacked. names (may be NULL) gets
  * the names unpacked, without the prefix, a line each (folders end in '/').

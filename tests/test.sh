@@ -40,8 +40,8 @@ work=$scratch/work
 mkdir -p "$work"
 trap 'kill $(jobs -p) 2>/dev/null || true; [[ $scratch == "$out" ]] || rm -rf "$scratch"' EXIT
 
-# sce_sys/param.json's contentVersion is PC5's version (2.2.6 as 02.002.006): the console and the
-# store see an update by it, and 2.2.5 was published with 2.2.4's.
+# sce_sys/param.json's contentVersion is title/pc5.h's version (1.0.0 as 01.000.000): the console
+# sees an update by it. A build writes its own in both (PC5_BUILD_NUMBER, tools/build.sh).
 version=$(sed -n 's/^#define PC5_VERSION "\(.*\)"/\1/p' title/pc5.h)
 content=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["contentVersion"])' sce_sys/param.json)
 IFS=. read -r major minor patch <<<"${version%%-*}"   # a test version's suffix: 2.3.1-programs-test is 2.3.1
@@ -814,7 +814,7 @@ def release(folder, files):
 def zip_app(folder, target):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-            info = zipfile.ZipInfo(f"PPSA11018/{path.relative_to(folder).as_posix()}", app_tool.STAMP)
+            info = zipfile.ZipInfo(f"PPSA99018/{path.relative_to(folder).as_posix()}", app_tool.STAMP)
             info.create_system = 3
             info.external_attr = (0o100000 | (path.stat().st_mode & 0o777)) << 16
             archive.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED)
@@ -836,11 +836,14 @@ def crc_alike(prefix, target):
 alike_new = b"crc-alike B...."
 alike_old = crc_alike(b"crc-alike A", zlib.crc32(alike_new))
 assert len(alike_old) == len(alike_new) and zlib.crc32(alike_old) == zlib.crc32(alike_new) and alike_old != alike_new
+# The version as the console reads it, in sce_sys/param.json.
+for version, content in (("1.0.0", "01.000.000"), ("1.0.8", "01.000.008"), ("2.13.999", "02.013.999"), ("1.0.1002", "01.001.002")):
+    assert app_tool.content_version(version) == content, (version, app_tool.content_version(version))
 old_files = {"eboot.bin": b"old eboot", "LICENSE": b"licence 1", "pc5/same.bin": b"same" * 1000,
              "pc5/gone.txt": b"gone", "win/x.dll": alike_old}
 new_files = {"eboot.bin": b"new eboot!", "LICENSE": b"licence 2", "pc5/same.bin": b"same" * 1000,
              "pc5/new.txt": b"new", "win/x.dll": alike_new}
-old, new = release(out / "old" / "PPSA11018", old_files), release(out / "new" / "PPSA11018", new_files)
+old, new = release(out / "old" / "PPSA99018", old_files), release(out / "new" / "PPSA99018", new_files)
 # The list: every file but itself, sorted, its size and SHA-256, after a comment.
 lines = (new / "pc5/manifest.txt").read_text().splitlines()
 assert lines[0].startswith("# "), lines[0]
@@ -856,7 +859,7 @@ assert made.returncode == 0, made.stderr
 with zipfile.ZipFile(out / "update.zip") as update, zipfile.ZipFile(out / "new.zip") as full:
     assert update.testzip() is None
     names = sorted(update.namelist())
-    assert names == sorted(f"PPSA11018/{n}" for n in ("eboot.bin", "LICENSE", "pc5/new.txt", "win/x.dll",
+    assert names == sorted(f"PPSA99018/{n}" for n in ("eboot.bin", "LICENSE", "pc5/new.txt", "win/x.dll",
                                                       "pc5/manifest.txt")), names
     for info in update.infolist():
         other = full.getinfo(info.filename)
@@ -868,7 +871,7 @@ assert "5 of 6 files" in made.stdout and "The update zip" in (out / "summary.md"
 for name, data in (("pc5/manifest.txt", None), ("pc5/manifest.txt", b"# list\nLICENSE\t9\t" + b"0" * 64 + b"\n")):
     with zipfile.ZipFile(out / "new.zip") as full, zipfile.ZipFile(out / "odd.zip", "w") as odd:
         for info in full.infolist():
-            if info.filename != "PPSA11018/" + name:
+            if info.filename != "PPSA99018/" + name:
                 odd.writestr(info, full.read(info))
             elif data is not None:
                 odd.writestr(info, data)

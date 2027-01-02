@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Checks the PC5 app folder, adds its notice, and zips it.
 
-    tools/make-app.py APP_DIR OUT.zip --repo REPO --pw PROSPERO_WIN
+    tools/make-app.py APP_DIR OUT.zip --repo REPO --pw PROSPERO_WIN [--version 1.0.8]
 
 The folder is prospero-win's package with this repo's title, identity, art, fonts and empty
 Windows. Its PC5.md says what it is and where each part comes from; the package's own
@@ -13,6 +13,8 @@ executable).
 Its PE modules (Wine's, DXVK's, VKD3D-Proton's: the ones not signed and not .NET) get one
 link time, STAMP's, with their checksum made again: the linker and strip write the time
 they ran, so each build of Wine would otherwise change every module.
+
+sce_sys/param.json gets the version too (--version, or title/pc5.h's), as the console reads it.
 
 Before zipping it writes pc5/manifest.txt: every file of the app (but itself), sorted, a line
 each, "name<TAB>size<TAB>sha256". PC5's updater reads it to know which of its files a new
@@ -141,6 +143,18 @@ def write_manifest(app: Path) -> int:
     return len(files)
 
 
+def define(repo: Path, name: str) -> str:
+    """A text title/pc5.h defines: its PC5_VERSION, its PC5_BASE_VERSION."""
+    return (repo / "title" / "pc5.h").read_text().split(f'#define {name} "', 1)[1].split('"', 1)[0]
+
+
+def content_version(version: str) -> str:
+    """param.json's contentVersion for it, by which the console knows an update: 1.0.8 is 01.000.008.
+    Each number has its three digits there, so a build past 999 counts on into the one before."""
+    major, minor, build = (int(part) for part in version.split("."))
+    return f"{major:02}.{minor + build // 1000:03}.{build % 1000:03}"
+
+
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True).stdout.strip()
 
@@ -151,11 +165,14 @@ def main() -> int:
     parser.add_argument("zip", type=Path)
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--pw", type=Path, required=True)
+    parser.add_argument("--version", help="PC5 Private's version (title/pc5.h's unless given)")
     args = parser.parse_args()
     app = args.app
+    version, base = args.version or define(args.repo, "PC5_VERSION"), define(args.repo, "PC5_BASE_VERSION")
 
     problems = []
-    param = json.loads((app / "sce_sys" / "param.json").read_text())
+    param_file = app / "sce_sys" / "param.json"
+    param = json.loads(param_file.read_text())
     if param.get("titleId") != TITLE:
         problems.append(f"sce_sys/param.json is {param.get('titleId')}, not {TITLE}")
     for needed in ("eboot.bin", "lapy.elf", "pc5child.elf", "sce_sys/icon0.png", "sce_sys/pic0.png", "sce_sys/pic0.dds",
@@ -189,7 +206,7 @@ def main() -> int:
     if (app / "dev.conf").exists():
         problems.append("dev.conf should not be in the app")
     eboot = (app / "eboot.bin").read_bytes() if (app / "eboot.bin").is_file() else b""
-    for text in (b"pc5/fonts.bin", b"/mnt/usb0", b"store.steampowered.com", TITLE.encode()):
+    for text in (b"pc5/fonts.bin", b"/mnt/usb0", b"store.steampowered.com", TITLE.encode(), version.encode()):
         if text not in eboot:
             problems.append(f"the eboot doesn't hold {text.decode()} (was PC5 built in?)")
     bundle = app / "pc5" / "ca-certificates.crt"
@@ -213,16 +230,21 @@ def main() -> int:
             break
     if problems:
         sys.exit("make-app: " + "; ".join(problems))
+    param_file.write_text(param_file.read_text().replace(f'"contentVersion": "{param["contentVersion"]}"',
+                                                         f'"contentVersion": "{content_version(version)}"'))
 
     mono_note = app / "pc5" / "mono-version.txt"
     mono_version = mono_note.read_text().strip() if mono_note.is_file() else "?"
     ca_version = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "ca-certificates"], capture_output=True,
                                 text=True).stdout.strip() or "(version not recorded)"
-    version = (args.repo / "title" / "pc5.h").read_text().split('#define PC5_VERSION "', 1)[1].split('"', 1)[0]
     repo_commit = git(args.repo, "rev-parse", "HEAD") or "not recorded"
     if git(args.repo, "status", "--porcelain", "--untracked-files=no"):
         repo_commit += " (with uncommitted changes)"
-    (app / "PC5.md").write_text(f"""# PC5 ({TITLE}) {version}
+    (app / "PC5.md").write_text(f"""# PC5 Private ({TITLE}) {version}
+
+SuitedTom's own version of PC5 (<https://github.com/SuitedTom/pc5-oc>), made from PC5 {base}.
+PC5 is made by bornaradusin: for the original, or to support it, go to
+<https://github.com/bornaradusin/PC5>.
 
 A launcher for your own PC games on a PS5 that runs homebrew. Put each game's installed
 folder (the one with its .exe) at the top of an exFAT USB drive, then in PC5 press Options
@@ -230,14 +252,16 @@ for Settings and choose Install games from USB: one game, or several ticked with
 PC5 copies each once to /data/prospero-win, checks the copy, finds its cover online and
 adds it to the library. A game's menu (Triangle) sets its controller and Frame generation,
 changes its program or uninstalls it with its saves and settings. In a game, the touchpad and Options held for two seconds bring
-you back to PC5. When a newer PC5 is out on GitHub, PC5 offers to download and install it
-(Settings › System). No game is part of this app.
+you back to PC5. When a newer PC5 Private is out on GitHub, it offers to download and install
+it (Settings › System). No game is part of this app.
 
 The app as a whole is under the GNU GPL 3.0 or later, as PC5's own code is (since 2.5.6);
 prospero-win and PC5's patches to it are under the GNU LGPL 2.1 or later.
-The source of everything in it is PPSA99018-sources.tar.xz, released with it.
+Its source is the repository below: `tools/build.sh` there fetches the rest and builds it, and
+`tools/build.sh sources bundle` puts the source of everything in the app into one archive,
+PPSA99018-sources.tar.xz.
 
-Built from <https://github.com/bornaradusin/PC5> at commit {repo_commit}:
+Built from <https://github.com/SuitedTom/pc5-oc> at commit {repo_commit}:
 
 - prospero-win <https://github.com/mpereiraesaa/prospero-win> v0.2.0 (644e32e) with that
   repository's `patches/prospero-win` and `title/` (PC5's own code), as commit
@@ -262,7 +286,7 @@ Built from <https://github.com/bornaradusin/PC5> at commit {repo_commit}:
   `/data/prospero-win/pc5/` the first time a .NET game starts, and every game's Wine finds it
   there. `pc5/prefix-dotnet.reg` is what installing it adds to the registry, which PC5 adds
   to the prefix of a game installed before it was part of the app. Its source is
-  `wine-mono-*-src.tar.xz`, released beside the app.
+  `wine-mono-*-src.tar.xz`, in Wine Mono's own release.
 - `win/wine/share/wine/fonts`: beside Wine's own fonts, Liberation 2.1.5
   (<https://github.com/liberationfonts/liberation-fonts>, SIL Open Font License 1.1,
   `LICENSES/liberation-fonts/LICENSE`) as Ubuntu 24.04's fonts-liberation 1:2.1.5-3 ships
@@ -299,7 +323,7 @@ Built from <https://github.com/bornaradusin/PC5> at commit {repo_commit}:
 - PC5 decodes covers with stb_image 2.30, and writes the home screen tiles' pictures and the
   covers on its web pages with stb_image_write 1.16 (<https://github.com/nothings/stb>,
   public domain or MIT), built into the eboot.
-- Report on GitHub's QR codes are made with Project Nayuki's QR Code generator
+- The QR codes are made with Project Nayuki's QR Code generator
   (<https://github.com/nayuki/QR-Code-generator>, MIT), built into the eboot.
 - `pc5/forwarder`: the PS5 Forwarder Format's program (`template/eboot.bin` and
   `sce_module/libc.prx`, <https://github.com/heydemoura/ps5-forwarder-format>, GNU GPL 3.0
@@ -315,7 +339,7 @@ Covers are looked up on Steam's store, GOG's catalogue, PCGamingWiki and Wikidat
 need no account, and on SteamGridDB with the player's own key (api_keys.txt); they are saved
 with each game on the console.
 
-PC5 is not made by or connected to Sony, Valve, GOG, SteamGridDB, GitHub or the Wikimedia Foundation.
+PC5 Private is not made by or connected to Sony, Valve, GOG, SteamGridDB, GitHub or the Wikimedia Foundation.
 """)
 
     stamp = calendar.timegm(STAMP)

@@ -47,6 +47,7 @@
     <ul id="logs"><li class="dim" data-i18n>Loading…</li></ul></details></div></div>
 </section>
 <footer class="row"><a href="https://github.com/bornaradusin/PC5/wiki" target="_blank" rel="noopener" data-i18n>Help (wiki)</a>
+<a href="https://github.com/SuitedTom/pc5-oc/tree/main/guides#readme" target="_blank" rel="noopener" data-i18n>Guides</a>
 <a href="https://github.com/bornaradusin/PC5/wiki/Game-compatibility" target="_blank" rel="noopener" data-need="compat" hidden data-i18n>Game compatibility list</a>
 <a href="https://github.com/bornaradusin/PC5/issues/new?template=2-pc5.yml" target="_blank" rel="noopener" data-need="reports" hidden data-i18n>Report a problem with PC5</a></footer>
 </main>
@@ -98,7 +99,7 @@ function path(parts) { return parts.map(encodeURIComponent).join("/"); }
 async function status() {
   try {
     const s = await json("api/status");
-    let line = tf("PC5 %s · %s free on the console", s.version, size(s.free));
+    let line = tf("PC5 Private %s · %s free on the console", s.version, size(s.free));
     if (s.install && s.install_free !== s.free) line += tf(" · INSTALL folder: %s free", size(s.install_free));
     $("status").textContent = line;
     for (const e of document.querySelectorAll("[data-need]")) e.hidden = !s[e.dataset.need];

@@ -2,7 +2,10 @@
 /* PC5's settings, kept in <root>/pc5/settings.txt as "name = value" lines.
  * PC5 writes them from its Settings; the game's process reads them when a
  * game starts (the overlay, the controller). A missing file, or a line
- * PC5 doesn't know, gives the default. */
+ * PC5 doesn't know, gives the default.
+ *
+ * The original PC5 reads and writes the same file when both are on the console. What only
+ * concerns PC5 Private, its updates, is in <root>/pc5/private-settings.txt. */
 #ifndef PC5_SETTINGS_H
 #define PC5_SETTINGS_H
 #include "pc5.h"
@@ -60,10 +63,14 @@ typedef struct Pc5Settings {
     Pc5Triggers triggers;
     int trigger_rumble;       /* the triggers' rumble: 25, 50, 75, 100 % */
     int trigger_resistance;   /* how firmly they push back: 25, 50, 75, 100 % */
-    int check_updates;        /* when PC5 opens */
-    /* 1: test versions too (GitHub's pre-releases: fixes to try before everyone gets them), when
-     * PC5 asks for a newer one (pc5_update_track); 0, the default: only releases. */
+    /* PC5 Private's updates (private-settings.txt): asked for when it opens, and, test_versions 1,
+     * every build of it (GitHub's pre-releases), not only the full releases (pc5_update_track). */
+    int check_updates;
     int test_versions;
+    /* settings.txt's own two lines of those names, which are the original PC5's answers: read,
+     * and written back as they were. */
+    int pc5_check_updates;
+    int pc5_test_versions;
     int keep_logs;            /* every session's log, not only those with a problem */
     /* How each game ran is always sent to PC5's compatibility list (pc5_play.h), anonymously (a
      * random console id, never the serial; paths and ids scrubbed). There is no setting: an old

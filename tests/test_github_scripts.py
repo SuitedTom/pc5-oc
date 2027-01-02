@@ -15,6 +15,7 @@ import malware_guard  # noqa: E402
 import linked_check  # noqa: E402
 import issue_triage  # noqa: E402
 import release_notes  # noqa: E402
+import last_build  # noqa: E402
 
 def issue(number, shown, created, closed="", game="BeamNG.drive", notes=""):
     return {"number": number, "game": game, "shown": shown, "created": created, "closed_at": closed,
@@ -571,6 +572,25 @@ def release_notes_drafted() -> None:
     assert "No issues" in rn.draft("2.7.1", "2.7.0", since, [])
 
 
+def last_build_chosen() -> None:
+    """The update zip is made against the build before: the newest older one with a version of its own."""
+    lb = last_build
+    app = {"name": "PPSA99018.zip", "size": 1, "browser_download_url": "https://github.com/o/r/x.zip"}
+    def release(tag, *names, **extra):
+        return dict(tag_name=tag, assets=[dict(app, name=n) for n in names or ("PPSA99018-update.zip", "PPSA99018.zip")], **extra)
+    def chosen(version, *releases):
+        found = lb.before(list(releases), version)
+        return found and (found[0]["tag_name"], found[1]["name"])
+    # Builds from before PC5 Private had a version ("v2.7.4.7") never, though their numbers are higher.
+    assert chosen("1.0.8", release("v2.7.4.7"), release("v2.7.4.6")) is None and chosen("1.0.8") is None
+    assert chosen("1.0.11", release("v2.7.4.7"), release("v1.0.9"), release("v1.0.10", prerelease=True), release("v1.0.8")) == \
+        ("v1.0.10", "PPSA99018.zip")
+    # Not this build itself (its run started again), a newer one, a draft, or one without the app.
+    assert chosen("1.0.10", release("v1.0.10"), release("v1.1.11"), release("v1.0.9")) == ("v1.0.9", "PPSA99018.zip")
+    assert chosen("1.0.10", release("v1.0.9", draft=True), release("v1.0.8", "notes.txt"), release("v1.0.7")) == ("v1.0.7", "PPSA99018.zip")
+    assert chosen("1.1.12", release("v1.0.11"), release("nightly"), release("v1.0")) == ("v1.0.11", "PPSA99018.zip")
+
+
 def same_program_and_menu_since() -> None:
     # Issues about one program under two names share the oldest one's name; a game closed as not
     # running that consoles reached the menu of since needs testing (anti-cheat stays).
@@ -616,6 +636,7 @@ def main() -> int:
     linked_issue_triaged()
     auto_regression_places_and_fix_test()
     release_notes_drafted()
+    last_build_chosen()
     same_program_and_menu_since()
     print("GitHub scripts passed: they load; an earlier issue that closed a game keeps its row, the new one is "
           "labelled; a version after a game's name goes to its own column; names are cleaned; a game a console played shows as working; "
@@ -624,7 +645,8 @@ def main() -> int:
           "results server says, and a server that can't be asked closes nothing; duplicates by game go to the open issue with "
           "their details; an issue without a log is asked once and closed after two days, opened again on its author's "
           "reply; regressions, crash places, the reporter asked to test a fix; release notes drafted; one program under two names "
-          "is one game; a game that reached its menu since it was closed as not running needs testing")
+          "is one game; a game that reached its menu since it was closed as not running needs testing; the build an update zip is "
+          "made against")
     return 0
 
 if __name__ == "__main__":

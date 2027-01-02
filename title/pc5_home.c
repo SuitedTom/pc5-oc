@@ -174,7 +174,7 @@ int pc5_home_add(const char *root, const char *template_dir, const char *library
         spec.target = PC5_TITLE_ID;
         spec.argc = 3;
         spec.argv = argv;
-        spec.creator = "PC5 " PC5_VERSION;
+        spec.creator = "PC5 Private " PC5_VERSION;
         spec.icon0_png = (psfwd_blob){ png.data, png.len };
         if (!psfwd_write(root, template_dir, &spec, reason, sizeof(reason))) {
             pc5_format(error, size, N_("PC5 can't write the tile in %s: %s."), root, reason);

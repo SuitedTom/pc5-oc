@@ -1312,7 +1312,7 @@ static void collect_game_files(const char *root, Pc5LogIssue *issue, Pc5Zip *zip
 
 static void about_page(Pc5Buf *about, const Pc5LogIssue *issue, const char *when, const char *base)
 {
-    pc5_buf_printf(about, "Kept by PC5 %s for a report: https://github.com/bornaradusin/PC5/issues\n\n", PC5_VERSION);
+    pc5_buf_printf(about, "Kept by PC5 Private %s, made from PC5 %s: %s\n\n", PC5_VERSION, PC5_BASE_VERSION, PC5_OWN_PAGE);
     if (!strcmp(issue->profile, "launcher")) pc5_buf_printf(about, "PC5's own session, begun %s.\n", when);
     else pc5_buf_printf(about, "The game %s, begun %s (the console's clock).\n", issue->profile, when);
     if (issue->exe[0]) pc5_buf_printf(about, "Program: %s\n", issue->exe);

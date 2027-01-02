@@ -30,7 +30,23 @@ INSTALL folder.
    [Releases](https://github.com/SuitedTom/pc5-oc/releases) page.
 2. Unzip it and copy the `PPSA99018` folder to the console like any homebrew app.
 
-To update, replace the folder on the console with the new one. Your games and saves are kept.
+## Update
+
+PC5 Private updates itself. When a newer build is out, it asks as you open it. Choose **Update now**:
+it downloads the build from this repo, puts it in place and restarts. Your games, saves and settings
+stay.
+
+In **Settings** > **System**:
+
+- **Check when PC5 opens:** **On** offers full releases only, **Test versions too** every build.
+- **Check now** asks straight away. **Update now** is there while a newer build is out.
+
+It looks for its folder in `homebrew` or `etaHEN/games` on the console's drives, or at the top of a
+USB or extended drive. If yours is somewhere else, or an update doesn't work, download
+`PPSA99018.zip` again and replace the folder on the console with the new one.
+
+PC5 Private has version numbers of its own: 1.0.8 is build 8. Yours is in **Settings** >
+**About PC5 Private**, with the PC5 it is based on.
 
 ## Play
 
@@ -51,7 +67,8 @@ the console, unless you set a username and password in **Settings** > **Network*
 ## Build it yourself
 
 **On GitHub:** in your own fork, **Actions** > **Build** > **Run workflow**. A first build takes a
-few hours. The app is then on your fork's Releases page.
+few hours. The app is then on your fork's Releases page. To have it update from there too, put your
+fork's name in `PC5_OWN_REPO` in `title/pc5.h` first.
 
 **On a PC** with Debian 13 or Ubuntu 24.04 (x86-64), as root:
 

@@ -4,13 +4,14 @@
 
     tools/make-update.py OLD.zip NEW.zip OUT.zip [--markdown FILE]
 
-OLD.zip is the last published release's PPSA11018.zip, NEW.zip the one being released.
-OUT.zip (PPSA11018-update.zip) holds each file of NEW that OLD doesn't have, or has with
+OLD.zip is the PPSA99018.zip of the build before (.github/scripts/last_build.py fetches it), NEW.zip
+the one being released.
+OUT.zip (PPSA99018-update.zip) holds each file of NEW that OLD doesn't have, or has with
 another size, CRC-32 or SHA-256 (from NEW's pc5/manifest.txt), and always that list
 itself. PC5's updater installs from it when every other file of the new release is on
 the console as the list says; otherwise it downloads the whole app (title/pc5_upgrade.c).
 
-The files keep their names (under PPSA11018/), modes and dates, deflated as
+The files keep their names (under PPSA99018/), modes and dates, deflated as
 tools/make-app.py does. Prints how many files went in and the zip's size against NEW's;
 --markdown also adds that to a file (GitHub's job summary)."""
 import argparse
@@ -19,7 +20,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-PREFIX = "PPSA11018/"
+PREFIX = "PPSA99018/"
 MANIFEST = PREFIX + "pc5/manifest.txt"
 
 

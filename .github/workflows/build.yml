@@ -1,6 +1,9 @@
-# Builds PC5 from source on GitHub's machines (tools/build.sh) and puts the app,
-# PPSA99018.zip, on this repo's Releases page.
+# Builds PC5 Private from source on GitHub's machines (tools/build.sh) and puts the app,
+# PPSA99018.zip, on this repo's Releases page, where PC5 Private finds it and updates itself.
 # Run it from the Actions tab: Build › Run workflow.
+#
+# The version is title/pc5.h's with this run's number as its last: run 8 makes 1.0.8. Every
+# run is a release of its own that way, newer than the one before.
 #
 # The build is in pieces (tools/build.sh names them). Each is kept under its key, a
 # fingerprint of everything it is built from, and built again only when its key changes:
@@ -16,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Mark as full release (unticked = pre-release)"
+        description: "Full release: offered to everyone (unticked: only to consoles set to Test versions too)"
         type: boolean
         default: false
 
@@ -32,6 +35,7 @@ concurrency:
 env:
   PC5_BUILD_DIR: /mnt/pc5/build
   PC5_RELEASE: /mnt/pc5/release
+  PC5_BUILD_NUMBER: ${{ github.run_number }}   # the version's last number (tools/build.sh)
 
 jobs:
   keys:
@@ -39,6 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.keys.outputs.version }}
+      base: ${{ steps.keys.outputs.base }}
       image: ${{ steps.keys.outputs.image }}
       image_made: ${{ steps.image.outputs.made }}
       radv: ${{ steps.keys.outputs.radv }}
@@ -101,7 +106,7 @@ jobs:
       - name: What is built
         run: |
           {
-            echo "### PC5 ${{ steps.keys.outputs.version }}: the pieces"
+            echo "### PC5 Private ${{ steps.keys.outputs.version }}: the pieces"
             echo '| Piece | Key | |'
             echo '|---|---|---|'
             for piece in radv hostwine wineps5 dxvk vkd3d zink; do
@@ -324,16 +329,45 @@ jobs:
         run: tools/build.sh package
       - name: App
         run: tools/build.sh app
+      - name: The update zip
+        # PPSA99018-update.zip: the files that differ from the build before's PPSA99018.zip, and
+        # this build's list of its files (tools/make-update.py). PC5 Private downloads it on a
+        # console that has the build before, and the whole app on any other. The release does
+        # without when there is no build before or it couldn't be made: the whole app always works.
+        id: update
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.keys.outputs.version }}
+        run: |
+          last=$(python3 .github/scripts/last_build.py "$GITHUB_REPOSITORY" "$VERSION" /mnt/pc5/last.zip)
+          if [ -z "$last" ]; then
+            echo "::notice title=No update zip::No build before $VERSION has a version of its own, so there is nothing to make one from"
+            exit 0
+          fi
+          python3 tools/make-update.py /mnt/pc5/last.zip "$PC5_RELEASE/PPSA99018.zip" "$PC5_RELEASE/PPSA99018-update.zip" \
+            --markdown "$GITHUB_STEP_SUMMARY"
+          echo "Made against $last." >> "$GITHUB_STEP_SUMMARY"
+          echo "from=$last" >> "$GITHUB_OUTPUT"
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.keys.outputs.version }}.${{ github.run_number }}
-          name: PC5 ${{ needs.keys.outputs.version }} (build ${{ github.run_number }})
+          tag_name: v${{ needs.keys.outputs.version }}
+          name: PC5 Private ${{ needs.keys.outputs.version }}
           target_commitish: ${{ github.sha }}
           prerelease: ${{ !inputs.release }}
           make_latest: ${{ inputs.release }}
-          body: Private build of PC5 ${{ needs.keys.outputs.version }}, in-app updater off.
-          files: ${{ env.PC5_RELEASE }}/PPSA99018.zip
+          # The last line, which GitHub doesn't show, tells PC5 Private which build the update zip
+          # is for (title/pc5_update.c reads it).
+          body: |
+            Made from PC5 ${{ needs.keys.outputs.base }}.
+
+            - **Update:** open PC5 Private on your PS5 and choose **Update now**.${{ !inputs.release && ' This is a test version: it is offered when **Settings › System › Check when PC5 opens** is on **Test versions too**.' || '' }}
+            - **First time:** download `PPSA99018.zip`, unzip it and copy the `PPSA99018` folder to the console.
+
+            ${{ steps.update.outputs.from && format('<!-- pc5-update-from: {0} -->', steps.update.outputs.from) || '' }}
+          # PPSA99018.zip, and PPSA99018-update.zip where there is one.
+          files: ${{ env.PC5_RELEASE }}/PPSA99018*.zip
           fail_on_unmatched_files: true
           generate_release_notes: false
       - uses: ./.github/actions/report

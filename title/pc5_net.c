@@ -32,7 +32,7 @@ static pthread_mutex_t net_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t crypto_lock = PTHREAD_MUTEX_INITIALIZER;   /* the setting up, once */
 static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;      /* a line at a time */
 
-#define USER_AGENT "PC5/" PC5_VERSION " (PS5 homebrew game launcher; +https://github.com/bornaradusin/PC5)"
+#define USER_AGENT "PC5-Private/" PC5_VERSION " (PS5 homebrew game launcher; +" PC5_OWN_PAGE ")"
 
 static void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void note(const char *format, ...)

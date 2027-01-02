@@ -231,7 +231,7 @@ int main(int argc, char **argv)
     CHECK(!pc5_net_get(NULL, url, &body, 1 << 20, &status) && status == 302, "a Location too long isn't followed: %d",
           status);
     snprintf(url, sizeof(url), "https://localhost:%s/agent", argv[3]);
-    CHECK(!pc5_net_get(NULL, url, &body, 1 << 20, &status) && strstr((char *)body.data, "PC5/"), "user agent: %s",
+    CHECK(!pc5_net_get(NULL, url, &body, 1 << 20, &status) && strstr((char *)body.data, "PC5-Private/" PC5_VERSION " "), "user agent: %s",
           (char *)body.data);
     /* An API key's header: sent to the host asked, not on to where it redirects; never one
      * that would end the header's line. */

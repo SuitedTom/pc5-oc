@@ -664,7 +664,7 @@ struct Pc5Ui {
     char log_profile[PC5_ID];         /* ... the game whose log that is (Get log) */
     char report_game[PC5_NAME], report_url[PC5_REPORT_URL];
     Pc5Qr report_qr;
-    Pc5Qr coffee_qr;                  /* About PC5: Buy Me a Coffee's page, made once */
+    Pc5Qr own_qr, coffee_qr;          /* About PC5 Private: its page on GitHub and the original PC5's Buy Me a Coffee, made once */
     Pc5Compat compatibility;
     /* Settings that worked for others (known_find): the game they are for, the list's row, its
      * settings put on the game's own, and where Settings that worked goes back to. */
@@ -1363,7 +1363,6 @@ Pc5Ui *pc5_ui_create(const Pc5UiConfig *config, const Pc5Platform *platform)
     pc5_update_track(ui->settings.test_versions);
     language_apply(ui);
     make_backdrop(ui);
-    /* The saved answer is in the folder public PC5 shares. */
     if (PC5_SELF_UPDATE) pc5_update_load(ui->root, &ui->update);
     return ui;
 }
@@ -3148,7 +3147,7 @@ static void setting_text(Pc5Ui *ui, SettingRow row, const char **label, char *ab
         pc5_copy(value, value_size, "\xe2\x80\xba");
         break;
     case SR_ABOUT:
-        *label = T("About PC5");
+        *label = T("About PC5 Private");
         pc5_copy(about, about_size, T("Version, free space and credits"));
         break;
     case SR_FPS:
@@ -3234,13 +3233,13 @@ static void setting_text(Pc5Ui *ui, SettingRow row, const char **label, char *ab
         *label = T("Check when PC5 opens");
         pc5_copy(about, about_size, set->check_updates && set->test_versions
                                         ? T("Test versions too: fixes to try before everyone gets them, which may have new problems")
-                                        : T("Asks GitHub for a newer PC5 each time you open PC5, and offers it"));
+                                        : T("Asks GitHub for a newer PC5 Private each time you open it, and offers it"));
         pc5_copy(value, value_size, !set->check_updates ? T("Off") : set->test_versions ? T("Test versions too") : T("On"));
         break;
     case SR_CHECK_NOW:
         *label = T("Check now");
         if (ui->update.last.state == PC5_UPDATE_AVAILABLE && !offer_update(ui))
-            pc5_tf(about, about_size, "PC5 %s is out: copy it over this one from github.com/bornaradusin/PC5",
+            pc5_tf(about, about_size, "PC5 Private %s is out: copy it over this one from github.com/SuitedTom/pc5-oc",
                      ui->update.last.version);
         else
             pc5_update_text(&ui->update.last, about, about_size);
@@ -3869,7 +3868,7 @@ static int update_answer(Pc5Ui *ui, const Pc5Update *answer, int quiet_if_offere
         pc5_copy(ui->update.told, sizeof(ui->update.told), update.version);
     } else if (update.state == PC5_UPDATE_AVAILABLE && strcmp(ui->update.told, update.version)) {
         char text[200];
-        pc5_tf(text, sizeof(text), "PC5 %s is available on GitHub (you have %s).", update.version, PC5_VERSION);
+        pc5_tf(text, sizeof(text), "PC5 Private %s is available on GitHub (you have %s).", update.version, PC5_VERSION);
         notify(ui, text);
         pc5_copy(ui->update.told, sizeof(ui->update.told), update.version);
     }
@@ -7519,11 +7518,6 @@ static void panel(Pc5Canvas *c, float x, float y, float w, float h)
     pc5_round_frame(c, x, y, w, h, 28, 1.5f, 0x47ffffffu);
 }
 
-static void wordmark(Pc5Ui *ui, Pc5Canvas *c, int x, int y)
-{
-    (void)rtl_wordmark(c, &ui->fonts, PC5_FACE_HEAD, x, y, C_TEXT, C_ACCENT);
-}
-
 static void progress_bar(Pc5Canvas *c, float x, float y, float w, double fraction, uint32_t color)
 {
     if (fraction < 0) fraction = 0;
@@ -8935,49 +8929,73 @@ static void graphics_dialog(Pc5Ui *ui, Pc5Canvas *c)
 
 static int qr_draw(Pc5Canvas *c, const Pc5Qr *qr, int x, int y, int box);
 
+/* The one who makes the original PC5. */
 #define PC5_COFFEE "https://www.buymeacoffee.com/bornaradusin"
 
+/* A code for a phone and, beside it, what it opens: a title, a line on it (NULL for none) and the
+ * address, in w from x. */
+static void about_link(Pc5Ui *ui, Pc5Canvas *c, const Pc5Qr *qr, int x, int y, int w, int box, const char *title,
+                       const char *line, const char *address)
+{
+    const int tx = x + box + 36, tw = w - box - 36;
+    int ty = y + 34;
+    qr_draw(c, qr, x, y, box);
+    ty += 42 * pc5_text_wrap(c, &ui->fonts, PC5_FACE_LABEL, tx, ty, tw, 3, 42, C_TEXT, title, 0) + 4;
+    if (line) ty += 38 * pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, tx, ty, tw, 4, 38, C_DIM, line, 0) + 4;
+    pc5_text(c, &ui->fonts, PC5_FACE_SMALL, tx, ty, C_ACCENT, address, tw, 0);
+}
+
+/* About PC5 Private: what it is, its version and the PC5 it is made from, and what it is made
+ * with; on the right its own page on GitHub, and under it how to support the original PC5. */
 static void about_screen(Pc5Ui *ui, Pc5Canvas *c)
 {
-    float w = 1500, h = 700, x = (W - w) / 2, y = (H - h) / 2;
+    enum { TOP = 214, OWN = 42, SMALL = 36, AFTER_OWN = 22, AFTER = 16, PLACE = 64, FOOT = 104 };
+    const float w = 1680, x = (W - w) / 2;
+    const int left = (int)x + 64, box = 264, links = 680, lx = (int)(x + w) - 64 - links, column = lx - 72 - left;
     char line[200], space[32];
     uint64_t free_bytes = 0;
-    int ty = (int)y + 196;
+    static const char *const own = N_("My own version of PC5, a launcher for your own PC games on a PS5. I change it the way I want "
+                                      "and try new things in it.");
     static const char *const paragraphs[] = {
         N_("PC5 runs your PC games with prospero-win: Wine, DXVK for Direct3D 8 to 11, VKD3D-Proton for "
          "Direct3D 12, and Mesa (RADV for Vulkan, Zink for OpenGL)."),
         N_("Covers come from Steam, GOG, PCGamingWiki and Wikidata, and SteamGridDB with your key. No game is part of PC5."),
         N_("Free software under the GNU GPL 3.0 or later."),
     };
+    /* As tall as its text is in this language. */
+    int tall = TOP + OWN * pc5_text_lines(&ui->fonts, PC5_FACE_BODY, column, T(own)) + AFTER_OWN + PLACE + FOOT;
+    for (int i = 0; i < 3; i++) tall += SMALL * pc5_text_lines(&ui->fonts, PC5_FACE_SMALL, column, T(paragraphs[i])) + AFTER;
+    const float h = tall < 800 ? 800 : tall > 1000 ? 1000 : (float)tall, y = (H - h) / 2;
+    int ty = (int)y + TOP;
 
     dim(c, 150);
     panel(c, x, y, w, h);
-    wordmark(ui, c, (int)x + 64, (int)y + 110);
     {
-        char version[96];
-        /* TRANSLATORS: About PC5: the version (2.0.7 · PPSA11018). */
-        pc5_tf(version, sizeof(version), "version %s", PC5_VERSION " \xc2\xb7 " PC5_TITLE_ID);
-        pc5_text(c, &ui->fonts, PC5_FACE_BODY, (int)x + 160, (int)y + 106, C_DIM, version, 0, 0);
+        const int vx = left + rtl_own_wordmark(c, &ui->fonts, PC5_FACE_HEAD, left, (int)y + 110, C_TEXT, C_ACCENT) + 36;
+        /* TRANSLATORS: About PC5 Private: the version (1.0.8 · PPSA99018). */
+        pc5_tf(line, sizeof(line), "version %s", PC5_VERSION " \xc2\xb7 " PC5_TITLE_ID);
+        pc5_text(c, &ui->fonts, PC5_FACE_BODY, vx, (int)y + 106, C_DIM, line, lx - vx - 24, 0);
+        /* TRANSLATORS: About PC5 Private: the version of the original PC5 it is made from (2.7.4). */
+        pc5_tf(line, sizeof(line), "based on PC5 %s", PC5_BASE_VERSION);
+        pc5_text(c, &ui->fonts, PC5_FACE_SMALL, vx, (int)y + 144, C_FAINT, line, lx - vx - 24, 0);
     }
-    /* Buy Me a Coffee, on the right: a code for a phone, the address under it. */
-    const int box = 300, cx = (int)(x + w) - box - 64, column = cx - 64 - ((int)x + 64);
-    if (!ui->coffee_qr.size) pc5_qr_make(PC5_COFFEE, &ui->coffee_qr);
-    pc5_text(c, &ui->fonts, PC5_FACE_LABEL, cx + box / 2, (int)y + 96, C_TEXT, T("Like PC5?"), box, 1);
-    qr_draw(c, &ui->coffee_qr, cx, (int)y + 124, box);
-    pc5_round_rect(c, (float)cx, y + 444, (float)box, 60, 30, 0xffffdd00u);
-    pc5_text(c, &ui->fonts, PC5_FACE_LABEL, cx + box / 2, (int)y + 484, 0xff0d0c22u, T("Buy me a coffee"), box - 24, 1);
-    pc5_text(c, &ui->fonts, PC5_FACE_SMALL, cx + box / 2, (int)y + 548, C_DIM, "buymeacoffee.com/bornaradusin", box + 100, 1);
+    ty += OWN * pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, left, ty, column, 5, OWN, C_TEXT, T(own), 0) + AFTER_OWN;
     for (int i = 0; i < 3; i++)
-        ty += 42 * pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, (int)x + 64, ty, column, 3, 42, C_TEXT, T(paragraphs[i]), 0) + 22;
+        ty += SMALL * pc5_text_wrap(c, &ui->fonts, PC5_FACE_SMALL, left, ty, column, 5, SMALL, C_DIM, T(paragraphs[i]), 0) + AFTER;
     pc5_tf(line, sizeof(line), "Games are kept in %.150s", ui->root);
-    pc5_text(c, &ui->fonts, PC5_FACE_BODY, (int)x + 64, ty + 20, C_DIM, line, column, 0);
+    pc5_text(c, &ui->fonts, PC5_FACE_BODY, left, ty + 20, C_TEXT, line, column, 0);
     if (!pc5_free_bytes(ui->root, &free_bytes)) {
         pc5_size_text(free_bytes, space, sizeof(space));
         pc5_tf(line, sizeof(line), "%s free on the console", space);
-        pc5_text(c, &ui->fonts, PC5_FACE_BODY, (int)x + 64, ty + 68, C_DIM, line, column, 0);
+        pc5_text(c, &ui->fonts, PC5_FACE_BODY, left, ty + PLACE, C_DIM, line, column, 0);
     }
+    if (!ui->own_qr.size) pc5_qr_make(PC5_OWN_PAGE, &ui->own_qr);
+    if (!ui->coffee_qr.size) pc5_qr_make(PC5_COFFEE, &ui->coffee_qr);
+    about_link(ui, c, &ui->own_qr, lx, (int)y + 76, links, box, T("Guides and new builds"), NULL, "github.com/" PC5_OWN_REPO);
+    about_link(ui, c, &ui->coffee_qr, lx, (int)y + 76 + box + 56, links, box, T("Support the original PC5"),
+               T("PC5 is made by bornaradusin. If you like this, support the original."), "buymeacoffee.com/bornaradusin");
     Hint list[] = { { back_glyph(ui), T("Back") } };
-    hints(ui, c, (int)x + 64, (int)(y + h - 48), list, 1);
+    hints(ui, c, left, (int)(y + h - 48), list, 1);
 }
 
 /* A list in a large panel: rows of a title and a line under it. */
@@ -9549,7 +9567,7 @@ static void upgrade_screen(Pc5Ui *ui, Pc5Canvas *c)
         pc5_circle(c, x + 92, y + 108, 22, 0xff3fb27fu);
         pc5_line(c, x + 81, y + 109, x + 89, y + 117, 4, 0xff0f0e0au);
         pc5_line(c, x + 89, y + 117, x + 104, y + 99, 4, 0xff0f0e0au);
-        pc5_tf(title, sizeof(title), "PC5 %s is installed", u->version);
+        pc5_tf(title, sizeof(title), "PC5 Private %s is installed", u->version);
         pc5_text(c, &ui->fonts, PC5_FACE_HEAD, (int)x + 140, (int)y + 122, C_TEXT, title, (int)w - 204, 0);
         pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, (int)x + 140, (int)y + 200, (int)w - 204, 5, 42, C_DIM,
                       T("PC5 restarts now with the new version. Your games, saves and settings are as they were."), 0);
@@ -9566,8 +9584,8 @@ static void upgrade_screen(Pc5Ui *ui, Pc5Canvas *c)
     }
     int stopping = atomic_load(&u->cancel) && step <= PC5_UPGRADE_UNPACKING;
     if (stopping) { what = T("Stopping"); number = 0; }
-    if (step >= PC5_UPGRADE_DOWNLOADING && u->version[0]) pc5_tf(title, sizeof(title), "Updating PC5 to %s", u->version);
-    else pc5_copy(title, sizeof(title), T("Updating PC5"));
+    if (step >= PC5_UPGRADE_DOWNLOADING && u->version[0]) pc5_tf(title, sizeof(title), "Updating PC5 Private to %s", u->version);
+    else pc5_copy(title, sizeof(title), T("Updating PC5 Private"));
     pc5_text(c, &ui->fonts, PC5_FACE_HEAD, (int)x + 64, (int)y + 116, C_TEXT, title, (int)w - 128, 0);
     if (number) pc5_tf(line, sizeof(line), "Step %d of 3 \xc2\xb7 %s", number, what);
     else pc5_copy(line, sizeof(line), what);
@@ -10057,7 +10075,7 @@ void pc5_ui_draw(Pc5Ui *ui, Pc5Canvas *c)
         start_screen(ui, c, line, 1);
         break;
     case S_UPDATE:
-        start_screen(ui, c, T("Checking for a newer PC5"), 0);
+        start_screen(ui, c, T("Checking for a newer PC5 Private"), 0);
         break;
     case S_COMPATIBILITY:
     case S_COMPAT_SEARCH:
@@ -10073,11 +10091,11 @@ void pc5_ui_draw(Pc5Ui *ui, Pc5Canvas *c)
     switch (ui->screen) {
     case S_SETTINGS:
     case S_SETTINGS_TYPING: settings_screen(ui, c); break;
-    case S_CHECKING: settings_screen(ui, c); busy_dialog(ui, c, T("Checking for a newer PC5"), T("Asking GitHub"), 0); break;
+    case S_CHECKING: settings_screen(ui, c); busy_dialog(ui, c, T("Checking for a newer PC5 Private"), T("Asking GitHub"), 0); break;
     case S_UPGRADE_ASK: {
         char title[120], body[400], how[200];
         update_how(ui, how, sizeof(how));
-        pc5_tf(title, sizeof(title), "PC5 %s is available", ui->update.last.version);
+        pc5_tf(title, sizeof(title), "PC5 Private %s is available", ui->update.last.version);
         pc5_tf(body, sizeof(body), "%s, installs it and restarts. Your games, saves and settings stay. "
                  "Later: Settings \xe2\x80\xba System.", how);
         confirm_dialog(ui, c, title, body, T("Update now"), T("Later"), 0, NULL);

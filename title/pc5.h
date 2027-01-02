@@ -10,14 +10,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PC5_VERSION "2.7.4"
+/* PC5 Private's own version. Its last number is the Build run's on GitHub (tools/build.sh gives
+ * it, from PC5_BUILD_NUMBER), so each build is newer than the one before and the updater
+ * (pc5_update.h) can tell. A build made by hand is 1.0.0. */
+#ifndef PC5_VERSION
+#define PC5_VERSION "1.0.0"
+#endif
+/* The PC5 it is made from (github.com/bornaradusin/PC5). Raise it when that one's changes are
+ * taken over. */
+#define PC5_BASE_VERSION "2.7.4"
+/* Where PC5 Private is on GitHub: its releases, its guides, its source. */
+#define PC5_OWN_REPO "SuitedTom/pc5-oc"
+#define PC5_OWN_PAGE "https://github.com/" PC5_OWN_REPO
 #ifndef PC5_TITLE_ID
 #define PC5_TITLE_ID "PPSA99018"
 #endif
-/* This build's own updater. Off: the releases it asks about are public PC5's, and installing
- * one would replace this build. The host tests build with it on (tests/test.sh). */
+/* PC5 Private updates itself from its own releases (pc5_update.h). 0 leaves that out. */
 #ifndef PC5_SELF_UPDATE
-#define PC5_SELF_UPDATE 0
+#define PC5_SELF_UPDATE 1
 #endif
 /* What this private build leaves out, and what it adds. The host tests build the other way
  * round (tests/test.sh), so the code left out keeps being checked.
