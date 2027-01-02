@@ -1,77 +1,101 @@
-# LSPDFR / RAGE Plugin Hook on GTA V Legacy (PS5 / PC5)
+# How RAGE Plugin Hook and LSPDFR run in GTA V
 
-This guide covers the PC5 changes, companion ASI tools, and staged test plan for running **LSPDFR** on **GTA V Legacy (story mode, offline)** under Wine 11.17 + Wine Mono 11.3.0 on PS5.
+For setting it up, see [the guide](../guides/gta-v-lspdfr.md). This page is how it works, for changing it.
 
-## How it works
+On Windows `RAGEPluginHook.exe` (RPH) is a .NET program of its own: it opens GTA V's process, writes into
+it and has its library loaded there. On the console a second process beside the game doesn't work (see
+[What was tried before](#what-was-tried-before)), so here RPH runs **inside `GTA5.exe`**, as a program
+hosted in the game's own process. "The other process" it works on is then the one it is in.
 
-1. **`GTA5.exe` stays the main title process** so it keeps Vulkan/DXVK (all `pc5child` processes run with `winevulkan=d`).
-2. **`rph_launcher.asi`** (loaded via Ultimate ASI Loader `dinput8.dll`) runs on a background thread inside `GTA5.exe`, waits for `grcWindow`, and calls `CreateProcessW` on `RAGEPluginHook.exe` (attach mode).
-3. **Wine patch 1130** (`patches/prospero-win/0276-*`) exempts `"ragepluginhook"` from `ps5_hand_off()` (so launching it does **not** close `GTA5.exe`) and allowlists it in `ps5_spawn_allowed()` (so it spawns as a hidden `pc5child` with `PW_CHILD=1`).
-4. **`title/pc5_game.c`** keeps `PW_PC5_CHILDREN` defaulting to `"0"` for every game, and allowlists `PW_PC5_CHILDREN` in `pc5_game_env_name_ok()` so a game can opt in via `pc5/env.txt`.
-5. **`title/pc5_children.c`** exempts `RAGEPluginHook.exe` from the 20-minute `HIDDEN_S` kill timeout while keeping `READY_S` (60 s load check) and normal cleanup on title exit.
-6. **Wine patch 1131** (`patches/prospero-win/0277-*`) handles cross-process `read_process_memory` / `write_process_memory` targeting the title process (`process->unix_pid == getpid()`) inside `wineserver.prx` using a single lazily created, mutex-guarded `O_NONBLOCK` pipe pair in 4096-byte chunks:
-   - The kernel validates addresses and returns `EFAULT` on unmapped, `PROT_NONE`, or read-only pages instead of crashing `wineserver`.
-   - Never acquires `ntdll`'s `virtual_mutex`, avoiding deadlocks when a Wine thread calls `wineserver` while holding `virtual_mutex`.
-   - Wine's `WriteProcessMemory` already handles remote `NtProtectVirtualMemory` via APC for non-writable pages.
-7. **Each program beside the game gets its own copies of Wine's modules** (`title/pc5_children.c`, `title/child/pc5child.c`, `patches/prospero-win/0278-*`). Before it starts one, the title copies the `.prx` files and `libc.prx` (73 MB) to `/data/prospero-win/run/modules-<n>/`, or only checks them when they are there already. If that fails, the program doesn't start and the game goes on.
+## What happens at a start
 
-## Problems found on the console (firmware 14.42)
+1. PC5 starts the game. Before that, `title/pc5_rph.c` puts the launcher beside `GTA5.exe`, when
+   `RAGEPluginHook.exe` is there too. Other games never get here.
+2. Ultimate ASI Loader (`dinput8.dll`, the player's own) loads `rph_inside.asi`.
+3. `rph_inside.asi` waits for the game's window and 90 seconds more, then starts .NET in the process:
+   Wine Mono, with `libmono-2.0-x86_64.dll` from the game's folder as its runtime.
+4. `rph_inside_host.dll` runs the entry point of `RAGEPluginHook.exe` in an application domain of its own.
+5. RPH loads its library into the game, the library hooks the game's drawing, and once story mode has
+   loaded, RPH runs `Startup.rphs`, which loads LSPDFR.
 
-| Build | What happened | Cause | Fix |
-| --- | --- | --- | --- |
-| v2.7.4.5 | The console froze about a second after `RAGEPluginHook.exe` was handed to elfldr; the loader never said hello | `pc5child.elf` was built with payload SDK v0.42, which has no kernel offsets past 13.60 | Built with the SDK that knows 14.42 (`tools/build.sh`) |
-| v2.7.4.6 | The loader ran and Wine connected to the server; within 2 seconds GTA V's threads ended with stack overflows and the game hung | Execute faults on the page of `ntdll.prx` with `__wine_syscall_dispatcher`, from the moment the second process loaded the same file. Likely the console taking a module's code from the first process; not proven | Item 7 above. Not tested on the console yet |
+Nothing of RPH's or LSPDFR's is changed or part of this repository.
 
-## Build-machine steps (not runnable in a bare repo checkout)
+## The pieces
 
-1. **Rebuild PC5 / `prospero-win` (`tools/build.sh`)**:
-   - Patch `0276` uses verified context from `0127`, `0220`, and `0263`.
-2. **Build the ASI tools**:
-   ```sh
-   chmod +x tools/rph-launcher/build.sh
-   ./tools/rph-launcher/build.sh
-   ```
-   Requires `x86_64-w64-mingw32-gcc` (and `mcs` or `csc` to compile `clr_probe_payload.dll`). Outputs land in `tools/rph-launcher/dist/`.
+| Piece | What it is |
+| --- | --- |
+| `title/pc5_rph.c` | Puts the files below into the game's folder. The first three follow the app; `rph_inside.ini` and `Startup.rphs` are the player's and are only written when missing |
+| `tools/rph-inside/rph_inside.c` | `rph_inside.asi`: hosts .NET, stands in for what doesn't work in one process, and watches for a freeze |
+| `tools/rph-inside/rph_inside_host.cs` | `rph_inside_host.dll`: runs RPH, and answers its first-start windows, which the controller can't reach |
+| `patches/wine-mono/` | What Mono needs to run RPH and LSPDFR as .NET Framework does. The patch lists each change and why |
+| `patches/prospero-win/0277-*` | Wine reads and writes the title's own memory in the server. RPH writes to "the other process" through `WriteProcessMemory`, which in Wine 11.17 always goes that way |
+| `tools/rph-inside/files/` | The finished files, as tried on the console. PC5's build copies them into the app's `pc5/rph` |
 
-## Game-prefix setup
+What `rph_inside.asi` stands in for:
 
-1. **Verify GTA V & RPH compatibility**:
-   - Ensure your RAGE Plugin Hook build supports your exact `GTA5.exe` Legacy build.
-   - Disable BattlEye (story mode offline).
-   - Install Ultimate ASI Loader as `dinput8.dll` in the GTA V root folder.
-2. **Enable child processes & eager commit** in `<prefix>/pc5/env.txt`:
-   ```ini
-   PW_PC5_CHILDREN=1
-   WINE_PS5_DEMAND_COMMIT=0
-   ```
-   `WINE_PS5_DEMAND_COMMIT=0` ensures committed pages are mapped rather than left `PROT_NONE` (`VPROT_DEMAND`) when the in-server pipe reads/writes them.
-3. **Ensure Wine Mono is staged**:
-   - `beside_dotnet()` only scans root-level `.dll` files for `mscoree.dll` imports.
-   - Either launch `RAGEPluginHook.exe` once so PC5 writes `pc5/mono-<ver>/.complete`, **or** keep `clr_probe_payload.dll` in the GTA V root folder.
-4. **Configure RPH for headless attach mode** (copy from `tools/rph-launcher/`):
-   - `RAGEPluginHook.ini` (from `RAGEPluginHook.ini.example`)
-   - `Startup.rphs` (from `Startup.rphs.example`)
-   - `rph_launcher.ini` (from `rph_launcher.ini.example`, optional)
+- **EasyHook** refuses to inject into the process it is in, so its loading step is run directly.
+- **Starting programs** is refused from then on. One would end the game, or freeze the console.
+- **The loader's lock.** RPH's library waits for RPH in its `DllMain`, which would hold the lock that
+  every `LoadLibrary`, `GetProcAddress` and new thread needs. It is let go around that `DllMain`, and
+  .NET's own look-ups are answered from what is already loaded when the lock is taken.
 
-## Staged test order
+## The freeze on the loading screen
 
-1. **Stage 1 — Pre-check (desktop)**: Confirm exact `GTA5.exe` build, RPH version, and whether RPH's injected module is pure IL or mixed-mode.
-2. **Stage 2 — Desktop Wine sanity check**: Run Wine 11.17 + Wine Mono 11.3.0 in attach mode with `WINEDEBUG=+server,+loaddll,+module`. Verify whether RPH needs to stay alive after injection (test killing RPH once loaded).
-3. **Stage 3 — PS5 CLR hosting probe (no RPH)**: Copy `clr_probe.asi` + `clr_probe_payload.dll` beside `dinput8.dll`, launch GTA V, and verify `clr_probe.log` prints `hr=0x00000000 ret=42` and `clr_probe_managed.log` exists. Remove `clr_probe.asi` once confirmed.
-4. **Stage 4 — RPH as a child process**: Add `rph_launcher.asi`, enable `PW_PC5_CHILDREN=1`, launch GTA V. Check `rph_launcher.log` for `SUCCESS: spawned pid=...` and confirm `GTA5.exe` stays running (no hand-off) and RPH survives past 20 minutes.
-5. **Stage 5 — Cross-process memory R/W**: Confirm patch `0277` enables RPH to read/write `GTA5.exe` without `STATUS_ACCESS_DENIED` or `wineserver` deadlock.
-6. **Stage 6 — Hook → LSPDFR**: Test minimal RPH load, then `Startup.rphs` loading `LSPD First Response.dll`.
+Seen once on the console (14.42, 2027-01-01), a few seconds after RPH's library had started. The game's
+drawing thread was inside RPH's hook, setting up RPH's text, and waited for the loader's lock in
+`LoadLibrary("DWrite.dll")`. RPH's start had that lock and never let go of it. After a minute GTA V's own
+watchdog ended the game.
 
-## Logs to collect
+What is done about it, in `rph_inside.c` and the Mono patch:
 
-All inside the GTA V root folder unless noted:
+- **The drawing thread no longer needs the lock there.** What it asks for has been loaded since long
+  before, so it gets it without (`free_drawing`). Wine's libraries that it then uses are covered too:
+  each looks up its debug functions the first time it runs.
+- **A .NET thread that ends lets go of the lock** while it detaches. That was a freeze of its own, found
+  while looking for the first.
+- **The rescue.** When one thread has kept the lock for 4 seconds while others wait, and isn't working,
+  the lock is taken from it. One that is working gets 8 seconds.
+- **The report.** The first two times, `rph_inside.log` gets where every thread was (`STUCK` lines).
 
-- `clr_probe.log` / `clr_probe_managed.log` — Stage 3 CLR hosting results.
-- `rph_launcher.log` — Stage 4 window detection, `CreateProcessW` result, PID, and `GetLastError()`.
-- `RagePluginHook.log` — RPH attach/injection/plugin loading log.
-- PC5 title log — look for `PC5 programs:` lines (child spawn, ready, exit) and `PC5 env.txt set=` confirming `PW_PC5_CHILDREN` and `WINE_PS5_DEMAND_COMMIT` applied.
+Not proven: why RPH's start kept the lock. If it happens again, the `STUCK` lines say so.
 
-## Disable / rollback
+## Reading `rph_inside.log`
 
-- Remove `PW_PC5_CHILDREN=1` from `<prefix>/pc5/env.txt` (returns child processes to off for that game), and/or remove `rph_launcher.asi` from the GTA V folder.
-- All other games are unaffected by default because `PW_PC5_CHILDREN` still defaults to `"0"`.
+It is beside `GTA5.exe`, in the zip of a game's **Get log**, and grows with each start. A start begins
+with the launcher's version and each file's size and CRC-32, which tell which build somebody has.
+
+| Line | Meaning |
+| --- | --- |
+| `the game is … RPH is …` | Their versions |
+| `RPH SAYS:` | What RPH's own windows say, its errors too |
+| `WAITING: RPH's disclaimer` | `AcceptDisclaimer=1` is missing in `rph_inside.ini` |
+| `REFUSED: a start of another program` | Normal, for `conhost.exe` |
+| `RPH's library has started: well` | RPH is in the game. `RagePluginHook.log` goes on from there |
+| `STUCK`, `RESCUE` | A freeze was noticed, and ended |
+| `CRASH` | The game crashed, with where |
+
+`rph_inside.ini` has `AcceptDisclaimer`, `DelaySeconds` (90), `Update` (0 keeps launcher files of your
+own in place) and, for trying things, `Exe`, `Args` and `PressButtons`.
+
+## Changing it
+
+```sh
+tools/rph-inside/build.sh launcher <Wine Mono's mono-2.0 folder>   # rph_inside.asi, rph_inside_host.dll
+tools/rph-inside/build.sh mono                                     # libmono-2.0-x86_64.dll
+```
+
+Raise `VERSION` in `rph_inside.c` with each change. To try a build without making the app again, put its
+files beside `GTA5.exe` with `Update=0` in `rph_inside.ini`. `tests/test_pc5.c` (`test_rph`) checks which
+files go where.
+
+What has been tried on the console: GTA V Legacy 1.0.3889.0, RPH 1.131.1424.17745 and LSPDFR 0.4.9 (Build
+9695) on firmware 14.42, for twenty minutes, twelve of them on duty: a holdup, an ambulance, and a
+pursuit with air support. Not yet: other RPH plugins, callout packs, other firmwares.
+
+## What was tried before
+
+RPH was first started as a process of its own beside the game, hidden, the way PC5 can start the programs
+a game asks for (`title/pc5_children.c`, off for every game). On 14.42 that froze the console, or ended the
+game's threads within two seconds of the second process loading the same system modules. Giving that
+process its own copies of the modules (73 MB) didn't help: the screen went black. The code for it was taken
+out again; it is in the history at `971382e`.
