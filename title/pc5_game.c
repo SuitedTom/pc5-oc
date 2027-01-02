@@ -2663,16 +2663,14 @@ int pc5_game_env_name_ok(const char *name)
      * and reading data files instead of mapping them (Wine patch 1100), and keeping Wine's own heap
      * out of direct memory (prospero-win's heap backing), and keeping freed memory back before it is
      * used again, for a game that uses an object just after freeing it (Wine patch 1113, #866), and
-     * turning demand-commit on or off for a game (Wine patch 1107: on for 64-bit programs), and
-     * opting a game into child processes (pc5_children.h, e.g. RAGE Plugin Hook beside GTA V). */
+     * turning demand-commit on or off for a game (Wine patch 1107: on for 64-bit programs). */
     static const char *const profile[] = { "PW_NATIVE_PROFILE", "PW_VK_RADV_PROFILE", "PW_VK_RADV_EVENT_US",
                                            "PW_NATIVE_SLOW_SYSCALL_US", "WINE_PS5_SYNC_SPIN_US",
                                            "WINE_PS5_CURSOR_IDLE_MS", "WINE_PS5_READ_AHEAD",
                                            "WINE_PS5_HIGH_FREE_GIB", "WINE_PS5_NO_SELF_HANDOFF", "WINE_PS5_SUD",
                                            "WINE_PS5_READ_VIEWS", "WINE_PS5_HEAP_FLEXIBLE", "WINE_HEAP_DELAY_FREE",
                                            "WINE_PS5_DEMAND_COMMIT", "WINE_PS5_FILE_DROP",
-                                           "WINE_PS5_FILE_LAZY_MB", "WINE_PS5_FILE_KEEP_FREE_MB",
-                                           "PW_PC5_CHILDREN" };
+                                           "WINE_PS5_FILE_LAZY_MB", "WINE_PS5_FILE_KEEP_FREE_MB" };
     for (size_t i = 0; i < sizeof(profile) / sizeof(profile[0]); i++)
         if (!strcmp(name, profile[i])) return 1;
     if (!name[0] || strlen(name) > 64 || !((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z') ||
@@ -2965,9 +2963,9 @@ void pc5_game_begin(Pc5GameSession *game, const Pc5GameOps *ops, const char *roo
     /* 120 Hz output: RADV opens the display at 119.88 Hz where the TV takes it (patches/radv 0004),
      * the title tells Wine (WINE_PS5_REFRESH); "0" keeps it at 60 Hz. */
     setenv("PW_PC5_HIGH_REFRESH", high_refresh ? "1" : "0", 1);
-    /* Programs a game starts: off by default until a started program no longer takes PC5 down
-     * with it (2.3.7 on a 9.00 console); its setting is kept but not shown. A game's pc5/env.txt
-     * (applied below) may opt in with PW_PC5_CHILDREN=1 (pc5_children.h). */
+    /* Programs a game starts: off for every game until a started program no longer takes PC5
+     * down with it (2.3.7 on a 9.00 console); its setting is kept but not shown. The title would
+     * start them for Wine (pc5_children.h). */
     setenv("PW_PC5_CHILDREN", "0", 1);
     /* A game's Windows language is PC5's (Settings › Language): the chosen one's, or with System
      * default the console's, which the title takes itself (PW_PC5_LOCALE empty). A game without

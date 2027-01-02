@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PC5's loader for a program a game starts (pc5_children.h, pc5_child_wire.h): elfldr runs it
  * as a process of its own, with the title's connection as its standard input and output. It
- * reads the bootstrap, takes the hand-over, loads Wine's ntdll.prx, this process's own copy of it
- * (pc5_children.c says why), and runs the program there, connected to the title's Wine server,
- * which knows it as the process the game started. Its main thread then answers the title: a signal for one of its threads,
+ * reads the bootstrap, takes the hand-over, loads Wine's ntdll.prx from the title's app0 and
+ * runs the program there, connected to the title's Wine server, which knows it as the process
+ * the game started. Its main thread then answers the title: a signal for one of its threads,
  * a start of yet another program, the end. When the title's end of the control socket goes,
  * so does this process.
  *
@@ -235,19 +235,6 @@ static int spawn(const char *const *argv, const char *const *envp, int server_fd
 
 /* ---- the start ---- */
 
-static const char *modules;   /* the folder with this process's own copies of Wine's modules */
-
-/* A module of the title's, from this process's copy of it: never the title's own file, which
- * could take the game's code from it (pc5_children.c). Wine's own loader does the same with
- * WINE_PRX_COPIES (wine/ps5/pw_wine_dl.c). */
-static int32_t load_copy(const char *path, size_t argc, const void *args, uint32_t flags, const void *option, int *result)
-{
-    char copy[1024];
-    const char *name = strrchr(path, '/');
-    if ((size_t)snprintf(copy, sizeof(copy), "%s/%s", modules, name ? name + 1 : path) >= sizeof(copy)) return -1;
-    return sceKernelLoadStartModule(copy, argc, args, flags, option, result);
-}
-
 static int set_env(const char *name, const char *value) { return setenv(name, value, 1); }
 
 struct wine_thread { void (*entry)(int, char **); int argc; char **argv; };
@@ -267,7 +254,7 @@ int main(void)
     Pc5ChildBootHeader header;
     Pc5ChildFrame frame;
     struct sockaddr_un address;
-    char *payload, ntdll_dir[512];
+    char *payload, ntdll_dir[512], libc[600];
     int link, rights[2], server_fd, null;
     uint32_t size;
 
@@ -308,13 +295,11 @@ int main(void)
         snprintf(fd_text, sizeof(fd_text), "%d", server_fd);
         setenv("WINESERVERSOCKET", fd_text, 1);
     }
-    modules = boot.modules;
-    setenv("WINE_PRX_COPIES", modules, 1);   /* this process's, not that of a program that started it */
 
     /* Wine's ntdll.prx, as the title loads it; the title's own libc module first when the
      * console wants it loaded for ntdll's sake. */
     static PwWineStart start;
-    static const PwWineStartOps ops = { load_copy, sceKernelGetModuleInfo, set_env, no_thread };
+    static const PwWineStartOps ops = { sceKernelLoadStartModule, sceKernelGetModuleInfo, set_env, no_thread };
     PwWineStartConfig config;
     memset(&config, 0, sizeof(config));
     snprintf(ntdll_dir, sizeof(ntdll_dir), "%s", boot.ntdll);
@@ -325,11 +310,12 @@ int main(void)
     int status = pw_wine_start_load(&start, &config, &ops);
     if (status != PW_OK && start.stage == PW_WINE_START_LOAD) {
         int result = 0;
-        int32_t module = load_copy("libc.prx", 0, NULL, 0, NULL, &result);
-        say("ntdll.prx didn't load (0x%x): libc.prx loaded as 0x%x", (unsigned)start.module, (unsigned)module);
+        snprintf(libc, sizeof(libc), "%s/sce_module/libc.prx", boot.app0);
+        int32_t module = sceKernelLoadStartModule(libc, 0, NULL, 0, NULL, &result);
+        say("ntdll.prx didn't load (0x%x): %s loaded as 0x%x", (unsigned)start.module, libc, (unsigned)module);
         status = pw_wine_start_load(&start, &config, &ops);
     }
-    say("ntdll load status=%d stage=%d module=0x%x from %s", status, start.stage, (unsigned)start.module, modules);
+    say("ntdll load status=%d stage=%d module=0x%x", status, start.stage, (unsigned)start.module);
     if (status != PW_OK) failed(PC5_CHILD_STEP_NTDLL, start.module < 0 ? start.module : status);
 
     {

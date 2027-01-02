@@ -16,8 +16,7 @@ typedef struct Pc5ChildrenConfig {
     const char *loader;     /* pc5child.elf, as the title reads it */
     const char *app0;       /* the title's app0, as other processes see it */
     const char *ntdll;      /* ntdll.prx, as other processes see it */
-    const char *run_dir;    /* a folder both see, for the hand-over socket and a started program's own
-                             * copies of Wine's modules (modules-0 for the first, and so on) */
+    const char *run_dir;    /* a folder both see, for the hand-over socket */
     void (*log)(const char *line);
 } Pc5ChildrenConfig;
 

@@ -4,7 +4,6 @@
 #include "pc5_child_wire.h"
 #include "ps5log/ps5log_ps5_net.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -16,7 +15,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -342,12 +340,6 @@ static void *read_control(void *arg)
     return NULL;
 }
 
-/* Programs that stay attached for the whole game session instead of exiting like an installer. */
-static int is_resident_child(const char *name)
-{
-    return name && !strcasecmp(name, "RAGEPluginHook.exe");
-}
-
 /* Every second: a program whose Wine didn't load, or a hidden one that hasn't ended. */
 static void *supervise(void *arg)
 {
@@ -361,7 +353,7 @@ static void *supervise(void *arg)
             const char *why = NULL;
             if (!c->used || c->ended) continue;
             if (!c->ready && now - c->started > READY_S) why = "Wine didn't load";
-            else if (!is_resident_child(c->name) && now - c->started > HIDDEN_S) why = "still running hidden";
+            else if (now - c->started > HIDDEN_S) why = "still running hidden";
             if (!why) continue;
             say("PC5 programs: %s (pid %d) ends: %s", c->name, (int)c->pid, why);
             Pc5ChildFrame stop;
@@ -443,113 +435,10 @@ static int connect_elfldr(void)
     return s;
 }
 
-/* ---- a started program's own copies of Wine's modules ---- */
-
-/* On the console, a module file loaded in a second process seems to take code from the first: on
- * 14.42 RAGE Plugin Hook's process loaded the ntdll.prx GTA V was running on, and from then on the
- * page with __wine_syscall_dispatcher couldn't be run in the game, whose threads ended. So no two
- * processes load the same file: each program running gets copies of its own. */
-enum { MODULE_CHUNK = 64 * 1024 };   /* a title's heap is small */
-
-static int read_chunk(int fd, uint8_t *out)
-{
-    int got = 0;
-    while (got < MODULE_CHUNK) {
-        ssize_t n = read(fd, out + got, (size_t)(MODULE_CHUNK - got));
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0) return -1;
-        if (!n) break;
-        got += (int)n;
-    }
-    return got;
-}
-
-/* Makes to a copy of from, unless it is one already: 1 when it was written, 0 when it was the
- * same, or -1 with errno. By what is in them: PC5 and PC5 Private share the folder, and builds
- * of one version differ. A new file takes the old one's place whole. */
-static int copy_module(const char *from, const char *to)
-{
-    static uint8_t a[MODULE_CHUNK], b[MODULE_CHUNK];   /* under spawn_lock */
-    char part[1100];
-    struct stat st_from, st_to;
-    int in, out, n, error = 0;
-
-    if ((in = open(from, O_RDONLY)) < 0) return -1;
-    if (fstat(in, &st_from)) { error = errno; close(in); errno = error; return -1; }
-    if ((out = open(to, O_RDONLY)) >= 0) {
-        int same = !fstat(out, &st_to) && st_to.st_size == st_from.st_size;
-        while (same) {
-            n = read_chunk(in, a);
-            same = n >= 0 && read_chunk(out, b) == n && !memcmp(a, b, (size_t)n);
-            if (n < MODULE_CHUNK) break;
-        }
-        close(out);
-        if (same) { close(in); return 0; }
-        if (lseek(in, 0, SEEK_SET)) { error = errno; close(in); errno = error; return -1; }
-    }
-    if ((size_t)snprintf(part, sizeof(part), "%s.part", to) >= sizeof(part)) { close(in); errno = ENAMETOOLONG; return -1; }
-    (void)unlink(part);
-    if ((out = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0755)) < 0) { error = errno; close(in); errno = error; return -1; }
-    while (!error && (n = read_chunk(in, a)) != 0) {
-        if (n < 0 || write_all(out, a, (size_t)n)) error = errno ? errno : EIO;
-        else if (n < MODULE_CHUNK) break;
-    }
-    close(in);
-    if (!error && (fstat(out, &st_to) || st_to.st_size != st_from.st_size)) error = EIO;
-    if (close(out) && !error) error = errno;
-    if (!error && (chmod(part, 0755) || rename(part, to))) error = errno;
-    if (error) { (void)unlink(part); errno = error; return -1; }
-    return 1;
-}
-
-/* The copies for the program in slot, in dir: 0, or -1 with errno. */
-static int own_modules(unsigned slot, char *dir, size_t size)
-{
-    char from[1024], to[1024], source[1024];
-    uint64_t began = now_ms();
-    unsigned all = 0, written = 0;
-    int made, error = 0, ntdll = 0;
-    struct dirent *e;
-    char *slash;
-    DIR *d;
-
-    if ((size_t)snprintf(dir, size, "%s/modules-%u", config.run_dir, slot) >= size ||
-        (size_t)snprintf(source, sizeof(source), "%s", config.ntdll) >= sizeof(source) || !(slash = strrchr(source, '/'))) {
-        errno = ENAMETOOLONG;
-        return -1;
-    }
-    *slash = 0;
-    if (mkdir(dir, 0777) && errno != EEXIST) return -1;
-    if (!(d = opendir(source))) return -1;
-    while (!error && (e = readdir(d))) {
-        size_t n = strlen(e->d_name);
-        if (n < 5 || strcmp(e->d_name + n - 4, ".prx")) continue;
-        if ((size_t)snprintf(from, sizeof(from), "%s/%s", source, e->d_name) >= sizeof(from) ||
-            (size_t)snprintf(to, sizeof(to), "%s/%s", dir, e->d_name) >= sizeof(to)) { error = ENAMETOOLONG; break; }
-        if ((made = copy_module(from, to)) < 0) { error = errno ? errno : EIO; break; }
-        if (!strcmp(e->d_name, "ntdll.prx")) ntdll = 1;
-        all++;
-        written += (unsigned)made;
-    }
-    closedir(d);
-    if (!error && !ntdll) error = ENOENT;
-    /* The title's libc, which the loader loads when the console wants it before ntdll. */
-    if (!error) {
-        snprintf(from, sizeof(from), "%s/sce_module/libc.prx", config.app0);
-        snprintf(to, sizeof(to), "%s/libc.prx", dir);
-        if ((made = copy_module(from, to)) < 0) error = errno ? errno : EIO;
-        else { all++; written += (unsigned)made; }
-    }
-    if (error) { errno = error; return -1; }
-    say("PC5 programs: its own modules in %s: %u, %u of them copied, %llu ms", dir, all, written,
-        (unsigned long long)(now_ms() - began));
-    return 0;
-}
-
 int pc5_children_spawn(const char *const *argv, const char *const *envp, int server_fd)
 {
     static uint8_t boot[PC5_CHILD_MAX_BOOT + sizeof(Pc5ChildBootHeader)];
-    char path[sizeof(((struct sockaddr_un *)0)->sun_path)], name[64], modules[512];
+    char path[sizeof(((struct sockaddr_un *)0)->sun_path)], name[64];
     uint8_t token[PC5_CHILD_TOKEN];
     struct sockaddr_un address;
     Pc5ChildFrame frame;
@@ -566,9 +455,6 @@ int pc5_children_spawn(const char *const *argv, const char *const *envp, int ser
     if (starts >= MAX_STARTS) { error = EAGAIN; step = "too many starts in this run"; goto done; }
     if (!(child = take_slot())) { error = EAGAIN; step = "8 programs already running"; goto done; }
     starts++;
-    if (own_modules((unsigned)(child - children), modules, sizeof(modules))) {
-        error = errno; step = "no copies of Wine's modules"; goto done;
-    }
     make_token(token);
     /* The socket the loader connects back to, first: elfldr may start it at once. Its folder:
      * the run folder, or the first of the console's own that takes one (/data refused a socket
@@ -602,8 +488,7 @@ int pc5_children_spawn(const char *const *argv, const char *const *envp, int ser
         }
     }
     (void)chmod(path, 0777);
-    boot_size = pc5_child_boot_encode(boot, sizeof(boot), token, 0, path, config.app0, config.ntdll, modules, argv,
-                                      envp);
+    boot_size = pc5_child_boot_encode(boot, sizeof(boot), token, 0, path, config.app0, config.ntdll, argv, envp);
     if (!boot_size) { error = E2BIG; step = "its start doesn't fit"; goto done; }
     if ((stream = connect_elfldr()) < 0) { error = errno; step = "no elfldr on port 9021"; goto done; }
     if (net_send_all(stream, loader, loader_size) || net_send_all(stream, boot, boot_size)) {
