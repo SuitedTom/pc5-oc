@@ -548,6 +548,33 @@ if [[ -f $wine/dlls/ntdll/unix/virtual.c ]]; then
 else
     echo "test_wine_file_views: left out, no Wine source at $wine (tools/build.sh sources fetches it)"
 fi
+# Wine patch 1132: a game that ends itself has its sound stopped before Wine ends its threads, and
+# goes back to PC5 (Software Inc.'s own Exit left the console at its home screen), taken from
+# Wine's process.c with prospero-win's patches applied, as the console compiles it, with
+# prospero-win's own exit hook, sound gate and log.
+if [[ -f $wine/dlls/ntdll/unix/process.c ]]; then
+    we=$out/wine-exit
+    mkdir -p "$we/dlls/ntdll/unix"
+    cp "$wine/dlls/ntdll/unix/process.c" "$we/dlls/ntdll/unix/process.c"
+    for patch in "$PW"/wine/patches/*.patch; do
+        grep -q '^+++ b/dlls/ntdll/unix/process\.c' "$patch" || continue
+        GIT_CEILING_DIRECTORIES=$out git -C "$we" apply --include=dlls/ntdll/unix/process.c "$patch"
+    done
+    {
+        echo '#define __PROSPERO__ 1'
+        for func in "static BOOL is_own_process" "NTSTATUS WINAPI NtTerminateProcess"; do
+            awk -v head="^$func[(]" '$0 ~ head {p=1} p{print} p&&/^}/{exit}' "$we/dlls/ntdll/unix/process.c"
+        done
+        echo '#undef __PROSPERO__'
+    } > "$we/exit_funcs.c"
+    grep -q 'pw_wine_exit_stage( PW_WINE_EXIT_ENDING' "$we/exit_funcs.c" ||
+        { echo "test_wine_exit: Wine patch 1132 isn't applied" >&2; exit 1; }
+    cc -std=gnu11 -Wall -Wextra -Werror -pthread -I"$we" -I"$wine/include" -I"$PW/wine/ps5" -I"$PW/src" -I"$PW/native" \
+        tests/test_wine_exit.c "$PW/wine/ps5/pw_wine_sink.c" "$PW/native/pw_diagnostics.c" -o "$out/test_wine_exit"
+    "$out/test_wine_exit"
+else
+    echo "test_wine_exit: left out, no Wine source at $wine (tools/build.sh sources fetches it)"
+fi
 # Wine patch 1129: an anonymous section wineserver doesn't keep in direct memory from the start
 # (over 2 GB, or reserved and over 512 MB) is kept there as its views use it, not in a shared
 # memory object, whose pages a view took all at once from the console's system pool (#1079);

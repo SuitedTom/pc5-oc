@@ -1,0 +1,403 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: notAdev <64869749+SuitedTom@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 00:30:00 -0400
+Subject: [PATCH] PC5: a game's sound stops before its threads are ended, so
+ its own Exit goes back to PC5
+
+The fix before this one (0275) stopped the sound in an exit handler. Wine
+ends a game's threads before any exit handler runs, and the one that plays
+the sound is nearly always inside sceAudioOutOutput, where ending it takes
+the whole title down. Software Inc.'s log of 2027-01-01 stops as its
+player exits, with neither Wine's exit code line nor the title's.
+
+- Wine patch 1132: ntdll tells the title before it ends the threads, and
+  after (pw_wine_set_exit_hook, pw_wine_exit_stage).
+- The title shuts the sound's gate (pw_sound_gate.h) at the first and
+  waits until the grain on its way is over, 0.5 s at most.
+- Both are in the log, on the disk before going on (pw_diagnostics_flush):
+  "PW_WINE64 game ending code=... sound=stopped waited_ms=..." and
+  "PW_WINE64 game ending threads=ended".
+- 0275's exit handler stays, for the other ways out.
+---
+ native/pw_diagnostics.c                       | 20 +++++
+ native/pw_diagnostics.h                       |  3 +
+ native/pw_sound_gate.h                        | 48 ++++++++++++
+ native/wine64_main.c                          | 50 +++++++++---
+ tools/build_wine_ps5.sh                       |  2 +-
+ ...stop-the-sound-before-a-process-ends.patch | 78 +++++++++++++++++++
+ wine/ps5/pw_wine_sink.c                       | 33 ++++++++
+ wine/ps5/pw_wine_sink.h                       | 15 ++++
+ 8 files changed, 239 insertions(+), 10 deletions(-)
+ create mode 100644 native/pw_sound_gate.h
+ create mode 100644 wine/patches/1132-ntdll-ps5-stop-the-sound-before-a-process-ends.patch
+
+diff --git a/native/pw_diagnostics.c b/native/pw_diagnostics.c
+index fe6e53f..2d29395 100644
+--- a/native/pw_diagnostics.c
++++ b/native/pw_diagnostics.c
+@@ -422,6 +422,26 @@ void pw_diagnostics_tick(uint64_t now)
+     pthread_mutex_unlock(&lock);
+ }
+ 
++void pw_diagnostics_flush(unsigned timeout_ms)
++{
++    struct timespec until;
++
++    clock_gettime(CLOCK_REALTIME, &until);
++    until.tv_sec += timeout_ms / 1000u;
++    until.tv_nsec += (long)(timeout_ms % 1000u) * 1000000L;
++    if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
++    pthread_mutex_lock(&lock);
++    if (!writer_started) {
++        while (ready()) pass();
++    } else {
++        pthread_cond_signal(&wake);
++        while (writing || ready())
++            if (pthread_cond_timedwait(&drained, &lock, &until) == ETIMEDOUT) break;
++    }
++    if (!writing && fd >= 0) (void)fsync(fd);
++    pthread_mutex_unlock(&lock);
++}
++
+ void pw_diagnostics_close(const char *reason)
+ {
+     pw_diagnostics_log("PW_WINE64 session_end reason=%s", reason);
+diff --git a/native/pw_diagnostics.h b/native/pw_diagnostics.h
+index 4a19d41..2f98569 100644
+--- a/native/pw_diagnostics.h
++++ b/native/pw_diagnostics.h
+@@ -22,6 +22,9 @@ int pw_diagnostics_open(const char *root, const char *build, const char *profile
+ void pw_diagnostics_log(const char *format, ...);
+ /* Asks the writer for a pass, at most every 100 ms; never waits for it. */
+ void pw_diagnostics_tick(uint64_t now_ns);
++/* Has every record logged so far saved and on the disk before returning, for
++ * a step that may be the process's last; gives up after timeout_ms. */
++void pw_diagnostics_flush(unsigned timeout_ms);
+ /* Saves every buffered record before returning. */
+ void pw_diagnostics_close(const char *reason);
+ void pw_diagnostics_resume(void);
+diff --git a/native/pw_sound_gate.h b/native/pw_sound_gate.h
+new file mode 100644
+index 0000000..3c3eedf
+--- /dev/null
++++ b/native/pw_sound_gate.h
+@@ -0,0 +1,48 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#ifndef PW_SOUND_GATE_H
++#define PW_SOUND_GATE_H
++#include <unistd.h>
++
++/* Keeps the thread that plays a game's sound out of the console's sound
++ * library once the game is ending. That thread is Wine's, and Wine ends its
++ * threads with a signal wherever they are; ended inside sceAudioOutOutput it
++ * takes the whole title down. The player enters before each grain and leaves
++ * after it; stopping shuts the gate, then waits for the grain on its way
++ * (5.3 ms) to be over. No lock: a thread ended with one held keeps it. */
++typedef struct PwSoundGate { int shut, inside; } PwSoundGate;
++
++/* 1: play the grain, then leave; 0: the gate is shut, don't. Inside is set
++ * before shut is read, and the other way round in stop, so one of the two
++ * always sees the other. */
++static inline int pw_sound_gate_enter(PwSoundGate *gate)
++{
++    __atomic_store_n(&gate->inside, 1, __ATOMIC_SEQ_CST);
++    if (!__atomic_load_n(&gate->shut, __ATOMIC_SEQ_CST)) return 1;
++    __atomic_store_n(&gate->inside, 0, __ATOMIC_SEQ_CST);
++    return 0;
++}
++
++static inline void pw_sound_gate_leave(PwSoundGate *gate)
++{
++    __atomic_store_n(&gate->inside, 0, __ATOMIC_SEQ_CST);
++}
++
++/* Shuts the gate. The milliseconds it took until nobody was inside, or -1
++ * when somebody still is after limit_ms. */
++static inline int pw_sound_gate_stop(PwSoundGate *gate, int limit_ms)
++{
++    __atomic_store_n(&gate->shut, 1, __ATOMIC_SEQ_CST);
++    for (int waited = 0; waited <= limit_ms; waited++) {
++        if (!__atomic_load_n(&gate->inside, __ATOMIC_SEQ_CST)) return waited;
++        usleep(1000);
++    }
++    return -1;
++}
++
++/* The game goes on after all. */
++static inline void pw_sound_gate_open(PwSoundGate *gate)
++{
++    __atomic_store_n(&gate->shut, 0, __ATOMIC_SEQ_CST);
++}
++
++#endif
+diff --git a/native/wine64_main.c b/native/wine64_main.c
+index 8e32936..b6141d0 100644
+--- a/native/wine64_main.c
++++ b/native/wine64_main.c
+@@ -34,6 +34,7 @@
+ #include "pw_data_mount.h"
+ #include "pw_title_id.h"
+ #include "pw_audio_ps5.h"
++#include "pw_sound_gate.h"
+ #include "pw_pad_ps5.h"
+ #include "pw_players_ps5.h"
+ #include "pw_instrument_ps5.h"
+@@ -642,7 +643,8 @@ static unsigned audio_channels = PW_AUDIO_PS5_CHANNELS;
+  * silence, and a player who hears nothing needs to know which. */
+ static volatile unsigned long audio_grains, audio_audible;
+ static volatile int audio_peak;
+-static int audio_stop, audio_busy;
++static PwSoundGate sound_gate;
++enum { PW_WINE64_SOUND_STOP_MS = 500, PW_WINE64_LOG_FLUSH_MS = 500 };
+ 
+ static int wine_audio(void *context, const int16_t *frames)
+ {
+@@ -655,19 +657,43 @@ static int wine_audio(void *context, const int16_t *frames)
+     }
+     if (peak) audio_audible++;
+     if (peak > audio_peak) audio_peak = peak;
+-    __atomic_store_n(&audio_busy, 1, __ATOMIC_SEQ_CST);
+-    int rc = __atomic_load_n(&audio_stop, __ATOMIC_SEQ_CST) ? -1 : audio_ops.output(audio_port, frames);
+-    __atomic_store_n(&audio_busy, 0, __ATOMIC_SEQ_CST);
++    if (!pw_sound_gate_enter(&sound_gate)) return -1;   /* the game is ending: the driver keeps time by itself */
++    int rc = audio_ops.output(audio_port, frames);
++    pw_sound_gate_leave(&sound_gate);
+     return rc < 0 ? -1 : 0;
+ }
+ 
+-/* Stop the sound before the process goes: the mixer thread inside
+- * sceAudioOutOutput during teardown ends it with std::terminate. */
++/* Stop the sound and close its port before the title is replaced. A game
++ * that ends itself has had its sound stopped already (game_ending). */
+ static void audio_quiesce(void)
+ {
+-    if (__atomic_exchange_n(&audio_stop, 1, __ATOMIC_SEQ_CST) || audio_port < 0) return;
+-    for (int i = 0; i < 500 && __atomic_load_n(&audio_busy, __ATOMIC_SEQ_CST); i++) usleep(1000);
+-    if (!__atomic_load_n(&audio_busy, __ATOMIC_SEQ_CST)) (void)audio_ops.close(audio_port);
++    static int closed;
++
++    if (audio_port < 0 || __atomic_exchange_n(&closed, 1, __ATOMIC_SEQ_CST)) return;
++    if (pw_sound_gate_stop(&sound_gate, PW_WINE64_SOUND_STOP_MS) >= 0) (void)audio_ops.close(audio_port);
++}
++
++/* The game ends (its own Exit, or Alt+F4 from the close combo), on the
++ * thread that ends it. Wine ends the other threads with a signal wherever
++ * they are, before any exit handler runs, and the one that plays the sound
++ * is nearly always inside sceAudioOutOutput, where ending it takes the whole
++ * title down instead of back to PC5 (Software Inc.'s log of 2027-01-01 ends
++ * as its player exits, before any exit handler). So the sound stops first.
++ * Both lines are on the disk before going on: a log that ends after one of
++ * them says which side of the threads' end it was. */
++static void game_ending(int stage, int exit_code)
++{
++    if (stage == PW_WINE_EXIT_ENDING) {
++        int waited = audio_port < 0 ? 0 : pw_sound_gate_stop(&sound_gate, PW_WINE64_SOUND_STOP_MS);
++        PS5LOG_LOG("PW_WINE64 game ending code=0x%08x sound=%s waited_ms=%d", (unsigned)exit_code,
++                   audio_port < 0 ? "none" : waited < 0 ? "still-playing" : "stopped", waited);
++    } else if (stage == PW_WINE_EXIT_THREADS_ENDED) {
++        PS5LOG_LOG("PW_WINE64 game ending threads=ended");
++    } else {
++        pw_sound_gate_open(&sound_gate);
++        PS5LOG_LOG("PW_WINE64 game ending refused: it goes on");
++    }
++    pw_diagnostics_flush(PW_WINE64_LOG_FLUSH_MS);
+ }
+ 
+ /* Scale a frame onto the whole screen as the profile asks (fit keeps the
+@@ -2438,6 +2464,12 @@ int main(int argc, char **argv)
+                 (uintptr_t)pw_prx_lookup(start.descriptor, "pw_wine_set_display_release");
+             if (set_release) set_release(wine_release_display, NULL);
+         }
++        {
++            void (*set_exit)(PwWineExitHook) = (void (*)(PwWineExitHook))
++                (uintptr_t)pw_prx_lookup(start.descriptor, "pw_wine_set_exit_hook");
++            if (set_exit) set_exit(game_ending);
++            PS5LOG_LOG("PW_WINE64 exit_hook=%d", set_exit != NULL);
++        }
+         PS5LOG_LOG("PW_WINE64 display present_sink=%d frames=%d post_input=%d xinput=%d dualsense=%d video=%s "
+                    "pad=%s hid=%s players=%s", set_present != NULL, frame_shown != NULL, post_input != NULL,
+                    set_pad != NULL, set_dualsense != NULL,
+diff --git a/tools/build_wine_ps5.sh b/tools/build_wine_ps5.sh
+index cb8cdeb..cfd1a30 100755
+--- a/tools/build_wine_ps5.sh
++++ b/tools/build_wine_ps5.sh
+@@ -461,7 +461,7 @@ if [ "$prx_status" = 0 ]; then
+         pw_wine_set_pad_kind_at pw_wine_pad_kind_at \
+         pw_wine_set_dualsense pw_wine_dualsense_output pw_wine_dualsense pw_wine_dualsense_report pw_wine_pad_changes \
+         pw_wine_set_dualsense_at pw_wine_dualsense_output_at pw_wine_dualsense_at pw_wine_dualsense_report_at \
+-        pw_wine_set_audio_sink pw_wine_audio_available pw_wine_audio_output \
++        pw_wine_set_audio_sink pw_wine_audio_available pw_wine_audio_output pw_wine_set_exit_hook \
+         __wine_virtual_stats __wine_virtual_fault_top __wine_ps5_set_output_sink __wine_ps5_memory_stats pw_cwd_set \
+         __wine_ps5_set_segv_hook __wine_ps5_set_segv_unresolved_hook pw_wine_set_display_release pw_wine_release_display \
+         __wine_ps5_set_spawn __wine_ps5_set_remote_kill __wine_ps5_set_thread_registry \
+diff --git a/wine/patches/1132-ntdll-ps5-stop-the-sound-before-a-process-ends.patch b/wine/patches/1132-ntdll-ps5-stop-the-sound-before-a-process-ends.patch
+new file mode 100644
+index 0000000..5f580eb
+--- /dev/null
++++ b/wine/patches/1132-ntdll-ps5-stop-the-sound-before-a-process-ends.patch
+@@ -0,0 +1,78 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: notAdev <64869749+SuitedTom@users.noreply.github.com>
++Date: Sat, 2 Jan 2027 00:30:00 -0400
++Subject: [PATCH] ntdll: PS5: the title stops the sound before a process's
++ threads are ended.
++
++NtTerminateProcess has the server end every other thread of the process
++with a signal, wherever it is, and the title's exit handlers run only
++after that. The thread that plays the sound is nearly always inside the
++console's sound library, where ending it takes the whole title down: a
++game's own Exit then left the console at its home screen, not in PC5.
++
++ntdll now tells the title (pw_wine_exit_stage) before that request and
++after it, or that the request was refused. A program that ends itself
++through a real handle to its own process is known by NtCompareObjects,
++which asks nothing of the handle's rights.
++---
++ dlls/ntdll/unix/process.c | 26 ++++++++++++++++++++++++++
++ 1 file changed, 26 insertions(+)
++
++diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
++index 1c477ff..d9fcc37 100644
++--- a/dlls/ntdll/unix/process.c
+++++ b/dlls/ntdll/unix/process.c
++@@ -1203,6 +1203,20 @@ done:
++ }
++ 
++ 
+++#ifdef __PROSPERO__
+++/* wine/ps5/pw_wine_sink.h, linked into ntdll: the title is told that the process ends. */
+++enum { PW_WINE_EXIT_ENDING = 1, PW_WINE_EXIT_THREADS_ENDED, PW_WINE_EXIT_REFUSED };
+++extern void pw_wine_exit_stage( int stage, int exit_code );
+++
+++/* A program can end itself through a real handle to its own process (OpenProcess) too, and that
+++ * handle may allow nothing but ending it, so the server is asked only whether they are the same. */
+++static BOOL is_own_process( HANDLE handle )
+++{
+++    return !handle || handle == GetCurrentProcess() || !NtCompareObjects( handle, GetCurrentProcess() );
+++}
+++#endif
+++
+++
++ /******************************************************************************
++  *              NtTerminateProcess  (NTDLL.@)
++  */
++@@ -1210,6 +1224,9 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
++ {
++     unsigned int ret;
++     BOOL self;
+++#ifdef __PROSPERO__
+++    BOOL ending;
+++#endif
++ 
++ #ifdef __PROSPERO__
++     {
++@@ -1228,6 +1245,12 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
++      * (0xc0000005 and the like) is a crash even when no exception was reported. */
++     if (handle == GetCurrentProcess())
++         fprintf( stderr, "wine-ps5: process exit code=0x%08x\n", (unsigned int)exit_code );
+++
+++    /* The request below ends every other thread where it is, with a signal. One of them plays
+++     * the sound, nearly always inside the console's own sound library, and ending it there takes
+++     * the whole title down: the title stops the sound first. */
+++    ending = !process_exiting && is_own_process( handle );
+++    if (ending) pw_wine_exit_stage( PW_WINE_EXIT_ENDING, exit_code );
++ #endif
++ 
++     SERVER_START_REQ( terminate_process )
++@@ -1238,6 +1261,9 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
++         self = reply->self;
++     }
++     SERVER_END_REQ;
+++#ifdef __PROSPERO__
+++    if (ending) pw_wine_exit_stage( self ? PW_WINE_EXIT_THREADS_ENDED : PW_WINE_EXIT_REFUSED, exit_code );
+++#endif
++     if (self)
++     {
++         if (!handle) process_exiting = TRUE;
+diff --git a/wine/ps5/pw_wine_sink.c b/wine/ps5/pw_wine_sink.c
+index 7136d68..39e9125 100644
+--- a/wine/ps5/pw_wine_sink.c
++++ b/wine/ps5/pw_wine_sink.c
+@@ -4,6 +4,7 @@
+ #include <pthread.h>
+ #include <stddef.h>
+ #include <string.h>
++#include <time.h>
+ #include <unistd.h>
+ 
+ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+@@ -175,6 +176,38 @@ int pw_wine_audio_output(const int16_t *frames)
+     return status;
+ }
+ 
++/* Where the process is in its ending. */
++enum { EXIT_RUNNING,EXIT_TELLING,EXIT_TOLD,EXIT_DONE };
++static PwWineExitHook exit_hook;
++static int exit_state;
++
++void pw_wine_set_exit_hook(PwWineExitHook hook)
++{
++    __atomic_store_n(&exit_hook,hook,__ATOMIC_RELEASE);
++}
++void pw_wine_exit_stage(int stage,int exit_code)
++{
++    PwWineExitHook hook=__atomic_load_n(&exit_hook,__ATOMIC_ACQUIRE);
++    int state=stage==PW_WINE_EXIT_ENDING?EXIT_RUNNING:EXIT_TOLD;
++    if(!hook)return;
++    if(stage!=PW_WINE_EXIT_ENDING) {
++        int next=stage==PW_WINE_EXIT_REFUSED?EXIT_TELLING:EXIT_DONE;
++        if(!__atomic_compare_exchange_n(&exit_state,&state,next,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))return;
++        hook(stage,exit_code);
++        if(next==EXIT_TELLING)__atomic_store_n(&exit_state,EXIT_RUNNING,__ATOMIC_RELEASE);
++        return;
++    }
++    if(__atomic_compare_exchange_n(&exit_state,&state,EXIT_TELLING,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
++        hook(stage,exit_code);
++        __atomic_store_n(&exit_state,EXIT_TOLD,__ATOMIC_RELEASE);
++        return;
++    }
++    for(int waited=0;waited<1000 && __atomic_load_n(&exit_state,__ATOMIC_ACQUIRE)==EXIT_TELLING;waited++) {
++        struct timespec pause={0,1000000};
++        (void)nanosleep(&pause,NULL);
++    }
++}
++
+ void pw_wine_sink_stats(PwWineSinkStats *out)
+ {
+     if(!out)return;
+diff --git a/wine/ps5/pw_wine_sink.h b/wine/ps5/pw_wine_sink.h
+index e3dafc1..3fed148 100644
+--- a/wine/ps5/pw_wine_sink.h
++++ b/wine/ps5/pw_wine_sink.h
+@@ -81,6 +81,15 @@ enum { PW_WINE_PADS=4 };
+ void pw_wine_set_present_sink(PwWinePresentSink sink,void *context);
+ void pw_wine_set_audio_sink(PwWineAudioSink sink,void *context);
+ void pw_wine_set_display_release(PwWineDisplayRelease release,void *context);
++/* The game's process is ending (Wine patch 1132). ntdll says so on the
++ * thread that ends it: ENDING before it ends the process's other threads,
++ * which a signal stops wherever they are, and THREADS_ENDED after, or
++ * REFUSED when the process goes on. The title stops the sound at ENDING:
++ * the thread that plays it is nearly always inside the console's sound
++ * library, and ending it there took the whole title down. */
++enum { PW_WINE_EXIT_ENDING=1,PW_WINE_EXIT_THREADS_ENDED,PW_WINE_EXIT_REFUSED };
++typedef void (*PwWineExitHook)(int stage,int exit_code);
++void pw_wine_set_exit_hook(PwWineExitHook hook);
+ /* 0, or -1 when the queue is full or the event is invalid. */
+ int pw_wine_post_input(const PwWineInput *event);
+ void pw_wine_sink_stats(PwWineSinkStats *stats);
+@@ -115,6 +124,12 @@ int pw_wine_dualsense_output(PwDualSenseOutput *output);
+ void pw_wine_set_dualsense_at(uint32_t index,const PwDualSenseState *state);
+ int pw_wine_dualsense_output_at(uint32_t index,PwDualSenseOutput *output);
+ 
++/* ntdll's side of the exit hook: each stage reaches the title once, however
++ * often the process is ended. A second thread that ends it waits for the
++ * first one's ENDING (1 s at most), as it would end that thread too. Takes
++ * no lock: a thread ended with one held never gives it back. */
++void pw_wine_exit_stage(int stage,int exit_code);
++
+ /* Driver side. -1 when no sink is set or the arguments are invalid. */
+ int pw_wine_present(const void *bgra,uint32_t width,uint32_t height,uint32_t stride);
+ /* Asks the title to release the video output, once: 0 when it did (or has
+-- 
+2.43.0
+

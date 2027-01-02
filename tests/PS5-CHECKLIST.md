@@ -878,3 +878,15 @@ controller's speaker.
 | # | Do | Expect | In the log |
 |---|----|--------|------------|
 | 565 | The Sims 4: in Create a Sim, switch categories for a minute, moving the pointer; then Fullscreen off, and again | no white flash with a title bar; the game's picture stays while it loads | `PW_WINE64 alive …` with `vk_kept` rising |
+
+## Leaving a game from its own menu
+
+Wine ends a game's threads before any exit handler runs. The one that plays the sound is stopped
+first now (Wine patch 1132), as ending it inside the console's sound library closes the whole app.
+A log that stops after the first line below died as the threads ended; after the second, later.
+
+| # | Do | Expect | In the log |
+|---|----|--------|------------|
+| 566 | Software Inc.: with its music playing, Exit from its main menu; five times | PC5 each time, no error, not the console's home screen | `PW_WINE64 game ending code=… sound=stopped waited_ms=…` (under 20), `PW_WINE64 game ending threads=ended`, `PW_WINE64 restart to=launcher … reason=wine-exit` |
+| 567 | The same with the touchpad and Options held for two seconds | the same | the same, after `PW_WINE64 close requested by=combo` |
+| 568 | Another game with sound, left from its own menu and with the combo | the same | the same |
