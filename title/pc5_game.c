@@ -10,6 +10,7 @@
 #include "pc5_gog.h"
 #include "pc5_pe.h"
 #include "pc5_play.h"
+#include "pc5_rph.h"
 #include "pw_pc5_hud.h"
 
 #include <ctype.h>
@@ -2757,6 +2758,13 @@ void pc5_game_begin(Pc5GameSession *game, const Pc5GameOps *ops, const char *roo
         char started[PC5_PATH];
         unsetenv("PC5_DISK_FREE_2GB");
         if (!pc5_game_program(root, prefix, started, sizeof(started))) {
+            /* GTA V with RAGE Plugin Hook in its folder: the launcher that runs it inside the game. */
+            char folder[PC5_PATH], told[200];
+            const char *slash = strrchr(started, '/');
+            if (slash && !pc5_format(folder, sizeof(folder), "%.*s", (int)(slash - started), started)) {
+                pc5_rph_files(app, folder, told, sizeof(told));
+                if (told[0]) say(game, "PC5 RAGE Plugin Hook's launcher in GTA V: %s", told);
+            }
             int installs = pc5_prefix_installs(root, prefix, started);
             if (installs) say(game, "PC5 prefix installer keys %s", installs > 0 ? "added" : "failed");
             int settings = pc5_prefix_web_settings(started);

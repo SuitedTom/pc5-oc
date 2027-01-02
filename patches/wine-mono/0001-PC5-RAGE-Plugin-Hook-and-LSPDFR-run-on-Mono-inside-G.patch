@@ -1,0 +1,901 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: notAdev <64869749+SuitedTom@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:55:00 -0400
+Subject: [PATCH] PC5: RAGE Plugin Hook and LSPDFR run on Mono, inside GTA V
+
+For Mono at the commit of Wine Mono 11.3.0 (73610cc7). Built by
+tools/rph-inside/build.sh into the libmono-2.0-x86_64.dll that PC5 puts
+beside GTA5.exe; no other program gets it.
+
+What .NET Framework takes and Mono refused:
+- IL whose blocks aren't in the order they run, with values on the stack
+  across them (mini.c: such a method is compiled again from a copy laid
+  out in running order).
+- An unsigned int stored as a 64 bit one without conv.u8, as Microsoft's
+  C++ compiler leaves it out, and array lengths and sizes given as native
+  ints (method-to-ir.c).
+- A member of a generic class whose signature names the arguments instead
+  of the class' parameters (loader.c).
+
+Where .NET Framework answers differently:
+- A plain call of a MarshalByRefObject's method checks for a proxy
+  (calls.c, remoting.c).
+- ResolveEventArgs.RequestingAssembly is set for Assembly.Load, and a
+  handler that throws counts as not having found it (appdomain.c).
+- Marshal.PtrToStringAnsi and PtrToStringUni give null below 64 KB, and
+  don't end the process over memory that can't be read (marshal.c).
+
+In a game that has crash handlers and threads of its own:
+- A fault in a library's own code is left to that library and the
+  process's filter; only .NET's own faults are .NET's (exceptions-amd64.c).
+- A thread that ends lets go of the loader's lock while it detaches: it
+  waited for a collection, and the collection for a thread that wanted
+  that lock, so the game stood still for good (mini-windows.c, on Wine only).
+---
+ mono/metadata/appdomain.c    |  31 +++-
+ mono/metadata/loader.c       |  23 +++
+ mono/metadata/marshal.c      |  71 ++++++++-
+ mono/metadata/remoting.c     |   7 +-
+ mono/mini/calls.c            |  10 ++
+ mono/mini/exceptions-amd64.c |  17 ++
+ mono/mini/method-to-ir.c     |  42 ++++-
+ mono/mini/mini-windows.c     |  42 ++++-
+ mono/mini/mini.c             | 360 +++++++++++++++++++++++++++++++++++++++++++
+ mono/mini/mini.h             |   1 +
+ 10 files changed, 594 insertions(+), 10 deletions(-)
+
+diff --git a/mono/metadata/appdomain.c b/mono/metadata/appdomain.c
+index f4c13a88..105a9e98 100644
+--- a/mono/metadata/appdomain.c
++++ b/mono/metadata/appdomain.c
+@@ -1333,10 +1333,29 @@ leave:
+ 	HANDLE_FUNCTION_RETURN_VAL (result);
+ }
+ 
++/* The first caller outside mscorlib. */
++static gboolean
++requesting_caller (MonoMethod *m, gint32 no, gint32 ilo, gboolean managed, gpointer data)
++{
++	MonoAssembly **found = (MonoAssembly **)data;
++
++	if (!managed || !m || m->wrapper_type != MONO_WRAPPER_NONE || m_class_get_image (m->klass) == mono_defaults.corlib)
++		return FALSE;
++	*found = m_class_get_image (m->klass)->assembly;
++	return *found != NULL;
++}
++
+ MonoAssembly*
+ mono_try_assembly_resolve_handle (MonoAssemblyLoadContext *alc, MonoStringHandle fname, MonoAssembly *requesting, gboolean refonly, MonoError *error)
+ {
+ 	HANDLE_FUNCTION_ENTER ();
++	/*
++	 * ResolveEventArgs.RequestingAssembly: .NET Framework names the assembly that called
++	 * Assembly.Load (), and handlers use it without a check for null.
++	 */
++	if (!requesting && !refonly && !mono_runtime_get_no_exec ())
++		mono_stack_walk_no_il (requesting_caller, &requesting);
++
+ 	MonoAssembly *ret = NULL;
+ 	MonoDomain *domain = mono_alc_domain (alc);
+ 	char *filename = NULL;
+@@ -2605,7 +2624,17 @@ ves_icall_System_AppDomain_LoadAssembly (MonoAppDomainHandle ad, MonoStringHandl
+ 		/* MS.NET doesn't seem to call the assembly resolve handler for refonly assemblies */
+ 		if (!refOnly) {
+ 			ass = mono_try_assembly_resolve_handle (mono_domain_default_alc (domain), assRef, NULL, refOnly, error);
+-			goto_if_nok (error, free_fail);
++			if (!is_ok (error)) {
++				/*
++				 * AppDomain.Load (AssemblyName) looks at the name's CodeBase after this, and .NET Framework
++				 * before it asks the handlers: one that isn't ready for the question (and throws) never
++				 * gets it there. So it counts as not having found the assembly.
++				 */
++				mono_trace (G_LOG_LEVEL_WARNING, MONO_TRACE_ASSEMBLY, "An AssemblyResolve handler failed: %s", mono_error_get_message (error));
++				mono_error_cleanup (error);
++				error_init_reuse (error);
++				ass = NULL;
++			}
+ 		}
+ 		if (!ass)
+ 			goto free_fail;
+diff --git a/mono/metadata/loader.c b/mono/metadata/loader.c
+index cb371da5..b2bda292 100644
+--- a/mono/metadata/loader.c
++++ b/mono/metadata/loader.c
+@@ -1011,6 +1011,29 @@ method_from_memberref (MonoImage *image, guint32 idx, MonoGenericContext *typesp
+ 		if (type->type != MONO_TYPE_ARRAY && type->type != MONO_TYPE_SZARRAY) {
+ 			MonoClass *in_class = mono_class_is_ginst (klass) ? mono_class_get_generic_class (klass)->container_class : klass;
+ 			method = find_method (in_class, NULL, mname, sig, klass, error);
++			if (!method && mono_error_get_error_code (error) == MONO_ERROR_MISSING_METHOD && mono_class_is_ginst (klass)) {
++				/*
++				 * The signature should name the class' own parameters (!0). Some obfuscators write the
++				 * arguments instead (double, for a member of Foo<double>), which .NET Framework takes, as
++				 * it compares the two with the parameters filled in.
++				 */
++				gpointer iter = NULL;
++				MonoMethod *m;
++				while ((m = mono_class_get_methods (klass, &iter))) {
++					MonoMethodSignature *msig;
++					if (strcmp (m->name, mname))
++						continue;
++					ERROR_DECL (sig_error);
++					msig = mono_method_signature_checked (m, sig_error);
++					mono_error_cleanup (sig_error);
++					if (msig && mono_metadata_signature_equal (sig, msig)) {
++						mono_error_cleanup (error);
++						error_init_reuse (error);
++						method = m;
++						break;
++					}
++				}
++			}
+ 			break;
+ 		}
+ 
+diff --git a/mono/metadata/marshal.c b/mono/metadata/marshal.c
+index c68dc99a..0ac6d91f 100644
+--- a/mono/metadata/marshal.c
++++ b/mono/metadata/marshal.c
+@@ -5404,6 +5404,55 @@ ves_icall_System_Runtime_InteropServices_Marshal_copy_from_unmanaged (gconstpoin
+ 	}
+ }
+ 
++#if defined(HOST_WIN32) && defined(TARGET_AMD64)
++/* A string's length, or -1 when its memory can't be read: a fault at one of the two
++ * reads below goes on at the label after them (mono_win32_probe_fault, called by the
++ * vectored exception handler). Leaf functions, so they need no unwind data. */
++__asm__ (
++	".text\n"
++	".p2align 4\n"
++	"mono_probe_narrow:\n"
++	"	xorl %eax, %eax\n"
++	"mono_probe_narrow_read:\n"
++	"	cmpb $0, (%rcx,%rax)\n"
++	"	je 1f\n"
++	"	incq %rax\n"
++	"	jmp mono_probe_narrow_read\n"
++	"1:	ret\n"
++	".p2align 4\n"
++	"mono_probe_wide:\n"
++	"	xorl %eax, %eax\n"
++	"mono_probe_wide_read:\n"
++	"	cmpw $0, (%rcx,%rax,2)\n"
++	"	je 1f\n"
++	"	incq %rax\n"
++	"	jmp mono_probe_wide_read\n"
++	"1:	ret\n"
++	"mono_probe_failed:\n"
++	"	movq $-1, %rax\n"
++	"	ret\n"
++	".globl mono_probe_narrow, mono_probe_narrow_read, mono_probe_wide, mono_probe_wide_read, mono_probe_failed\n"
++);
++extern gssize mono_probe_narrow (const void *ptr);
++extern gssize mono_probe_wide (const void *ptr);
++extern const char mono_probe_narrow_read [], mono_probe_wide_read [], mono_probe_failed [];
++
++static gssize
++mono_win32_probe_length (const void *ptr, gboolean wide)
++{
++	/* No process has memory there (a number taken for a pointer, such as a double's bits). */
++	if ((gsize)ptr >> 47)
++		return -1;
++	return wide ? mono_probe_wide (ptr) : mono_probe_narrow (ptr);
++}
++
++gpointer
++mono_win32_probe_fault (gpointer ip)
++{
++	return ip == (gpointer)mono_probe_narrow_read || ip == (gpointer)mono_probe_wide_read ? (gpointer)mono_probe_failed : NULL;
++}
++#endif
++
+ MonoStringHandle
+ ves_icall_System_Runtime_InteropServices_Marshal_PtrToStringAnsi (const char *ptr, MonoError *error);
+ 
+@@ -5412,7 +5461,14 @@ ves_icall_System_Runtime_InteropServices_Marshal_PtrToStringAnsi (const char *pt
+ {
+ 	if (!ptr)
+ 		return NULL_HANDLE_STRING;
+-#ifdef TARGET_WIN32
++#if defined(HOST_WIN32) && defined(TARGET_AMD64)
++	/* As .NET Framework on Windows: a value below 64 KB is an atom, no string, and
++	 * memory that can't be read gives an empty one (its lstrlenA's answer is 0). */
++	if ((gsize)ptr < 0x10000)
++		return NULL_HANDLE_STRING;
++	gssize const readable = mono_win32_probe_length (ptr, FALSE);
++	return ves_icall_System_Runtime_InteropServices_Marshal_PtrToStringAnsi_len (ptr, readable > 0 && readable < G_MAXINT32 ? (gint32)readable : 0, error);
++#elif defined(TARGET_WIN32)
+ 	return ves_icall_System_Runtime_InteropServices_Marshal_PtrToStringAnsi_len (ptr, strlen(ptr), error);
+ #else
+ 	return mono_string_new_handle (mono_domain_get (), ptr, error);
+@@ -5483,13 +5539,24 @@ MonoStringHandle
+ ves_icall_System_Runtime_InteropServices_Marshal_PtrToStringUni (const gunichar2 *ptr, MonoError *error)
+ {
+ 	gsize len = 0;
+-	const gunichar2 *t = ptr;
+ 
+ 	if (!ptr)
+ 		return NULL_HANDLE_STRING;
+ 
++#if defined(HOST_WIN32) && defined(TARGET_AMD64)
++	if ((gsize)ptr < 0x10000)
++		return NULL_HANDLE_STRING;
++	gssize const readable = mono_win32_probe_length (ptr, TRUE);
++	if (readable < 0) {
++		mono_error_set_argument_out_of_range (error, "ptr", "Pointer does not refer to a valid string.");
++		return NULL_HANDLE_STRING;
++	}
++	len = readable;
++#else
++	const gunichar2 *t = ptr;
+ 	while (*t++)
+ 		len++;
++#endif
+ 
+ 	MonoStringHandle res = mono_string_new_utf16_handle (mono_domain_get (), ptr, len, error);
+ 	return_val_if_nok (error, NULL_HANDLE_STRING);
+diff --git a/mono/metadata/remoting.c b/mono/metadata/remoting.c
+index 43129da2..686c6949 100644
+--- a/mono/metadata/remoting.c
++++ b/mono/metadata/remoting.c
+@@ -1367,7 +1367,7 @@ mono_marshal_get_remoting_invoke_with_check (MonoMethod *method, MonoError *erro
+ 	MonoMethodBuilder *mb;
+ 	MonoMethod *res, *native;
+ 	WrapperInfo *info;
+-	int i, pos, pos_rem;
++	int i, pos, pos_rem, pos_null;
+ 
+ 	g_assert (method);
+ 	error_init (error);
+@@ -1389,6 +1389,10 @@ mono_marshal_get_remoting_invoke_with_check (MonoMethod *method, MonoError *erro
+ 	for (i = 0; i <= sig->param_count; i++)
+ 		mono_mb_emit_ldarg (mb, i);
+ 	
++	/* callers that must not pass null have checked (see mini_emit_method_call_full ()) */
++	mono_mb_emit_ldarg (mb, 0);
++	pos_null = mono_mb_emit_branch (mb, CEE_BRFALSE);
++
+ 	mono_mb_emit_ldarg (mb, 0);
+ 	pos = mono_mb_emit_proxy_check (mb, CEE_BNE_UN);
+ 
+@@ -1418,6 +1422,7 @@ mono_marshal_get_remoting_invoke_with_check (MonoMethod *method, MonoError *erro
+ 
+ 	/* not a proxy */
+ 	mono_mb_patch_branch (mb, pos);
++	mono_mb_patch_branch (mb, pos_null);
+ 	mono_mb_emit_managed_call (mb, method, mono_method_signature_internal (method));
+ 	mono_mb_emit_byte (mb, CEE_RET);
+ #endif
+diff --git a/mono/mini/calls.c b/mono/mini/calls.c
+index bc473fd4..b7baaf5e 100644
+--- a/mono/mini/calls.c
++++ b/mono/mini/calls.c
+@@ -457,6 +457,16 @@ mini_emit_method_call_full (MonoCompile *cfg, MonoMethod *method, MonoMethodSign
+ 		(mono_class_is_marshalbyref (method->klass) || method->klass == mono_defaults.object_class) &&
+ 		!(method->flags & METHOD_ATTRIBUTE_VIRTUAL) && (!MONO_CHECK_THIS (this_ins) || context_used);
+ 
++	/*
++	 * .NET Framework also checks a plain "call", which C++/CLI uses for non-virtual methods: the object
++	 * may be a proxy (an AppDomain of another domain), whose fields aren't the class'. Such a call
++	 * doesn't check for null, and neither does the wrapper.
++	 */
++	if (!this_ins && !tailcall && !context_used && sig->hasthis && args && mono_class_is_marshalbyref (method->klass) &&
++	    !(method->flags & (METHOD_ATTRIBUTE_VIRTUAL | METHOD_ATTRIBUTE_STATIC)) && strcmp (method->name, ".ctor") &&
++	    cfg->method->wrapper_type == MONO_WRAPPER_NONE && !MONO_CHECK_THIS (args [0]))
++		might_be_remote = TRUE;
++
+ 	if (might_be_remote && context_used) {
+ 		MonoInst *addr;
+ 
+diff --git a/mono/mini/exceptions-amd64.c b/mono/mini/exceptions-amd64.c
+index 9c237894..2e23fe6b 100644
+--- a/mono/mini/exceptions-amd64.c
++++ b/mono/mini/exceptions-amd64.c
+@@ -58,6 +58,8 @@ void *mono_win_vectored_exception_handle;
+ #define W32_SEH_HANDLE_EX(_ex) \
+ 	if (_ex##_handler) _ex##_handler(er->ExceptionCode, &info, ctx)
+ 
++extern gpointer mono_win32_probe_fault (gpointer ip);
++
+ static LONG CALLBACK seh_unhandled_exception_filter(EXCEPTION_POINTERS* ep)
+ {
+ #ifndef MONO_CROSS_COMPILE
+@@ -140,10 +142,25 @@ static LONG CALLBACK seh_vectored_exception_handler(EXCEPTION_POINTERS* ep)
+ 	MonoDomain* domain = mono_domain_get ();
+ 	MonoWindowsSigHandlerInfo info = { TRUE, ep };
+ 
++	if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
++		gpointer const go_on = mono_win32_probe_fault ((gpointer)ep->ContextRecord->Rip);
++		if (go_on) {
++			ep->ContextRecord->Rip = (guint64)go_on;
++			return EXCEPTION_CONTINUE_EXECUTION;
++		}
++	}
++
+ 	/* If the thread is not managed by the runtime return early */
+ 	if (!jit_tls)
+ 		return EXCEPTION_CONTINUE_SEARCH;
+ 
++	/* A fault in a library's own code, not in .NET's: the library may well handle it
++	 * (IsBadReadPtr and its kind fault on purpose), and when none does, the process's
++	 * filter for unhandled exceptions reports it. Nothing has crashed yet. */
++	if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && domain &&
++	    !mono_jit_info_table_find_internal (domain, (gpointer)ep->ContextRecord->Rip, TRUE, TRUE))
++		return EXCEPTION_CONTINUE_SEARCH;
++
+ 	res = EXCEPTION_CONTINUE_EXECUTION;
+ 
+ 	er = ep->ExceptionRecord;
+diff --git a/mono/mini/method-to-ir.c b/mono/mini/method-to-ir.c
+index 3c5ca3a2..90358df1 100644
+--- a/mono/mini/method-to-ir.c
++++ b/mono/mini/method-to-ir.c
+@@ -2013,9 +2013,22 @@ target_type_is_incompatible (MonoCompile *cfg, MonoType *target, MonoInst *arg)
+ static MonoInst*
+ convert_value (MonoCompile *cfg, MonoType *type, MonoInst *ins)
+ {
++	type = mini_get_underlying_type (type);
++#if SIZEOF_REGISTER == 8
++	/*
++	 * Microsoft's C++ compiler leaves out the conv.u8 of an unsigned int stored as a 64 bit one, as the
++	 * register's upper half is zero on x64.
++	 */
++	if (ins->type == STACK_I4 && !type->byref && (type->type == MONO_TYPE_I8 || type->type == MONO_TYPE_U8)) {
++		int dreg = alloc_lreg (cfg);
++		MonoInst *conv;
++		EMIT_NEW_UNALU (cfg, conv, OP_ZEXT_I4, dreg, ins->dreg);
++		conv->type = STACK_I8;
++		return conv;
++	}
++#endif
+ 	if (!cfg->r4fp)
+ 		return ins;
+-	type = mini_get_underlying_type (type);
+ 	switch (type->type) {
+ 	case MONO_TYPE_R4:
+ 		if (ins->type == STACK_R8) {
+@@ -5183,7 +5196,9 @@ set_exception_type_from_invalid_il (MonoCompile *cfg, MonoMethod *method, guchar
+ 	char *method_code;
+ 	MonoMethodHeader *header = mono_method_get_header_checked (method, error);
+ 
+-	if (!header) {
++	if (header && cfg->il_in_order && method == cfg->method) {
++		method_code = g_strdup_printf ("in running order at 0x%x: %s", (int)(ip - cfg->header->code), mono_opcode_name (mono_opcode_value ((const guint8**)&ip, cfg->header->code + cfg->header->code_size)));
++	} else if (!header) {
+ 		method_code = g_strdup_printf ("could not parse method body due to %s", mono_error_get_message (error));
+ 		mono_error_cleanup (error);
+ 	} else if (header->code_size == 0)
+@@ -6164,11 +6179,14 @@ mono_method_to_ir (MonoCompile *cfg, MonoMethod *method, MonoBasicBlock *start_b
+ 	dont_verify_stloc |= method->wrapper_type == MONO_WRAPPER_NATIVE_TO_MANAGED;
+ 	dont_verify_stloc |= method->wrapper_type == MONO_WRAPPER_STELEMREF;
+ 
+-	header = mono_method_get_header_checked (method, cfg->error);
++	if (cfg->il_in_order && cfg->method == method)
++		header = cfg->header;
++	else
++		header = mono_method_get_header_checked (method, cfg->error);
+ 	if (!header) {
+ 		mono_cfg_set_exception (cfg, MONO_EXCEPTION_MONO_ERROR);
+ 		goto exception_exit;
+-	} else {
++	} else if (header != cfg->header) {
+ 		cfg->headers_to_free = g_slist_prepend_mempool (cfg->mempool, cfg->headers_to_free, header);
+ 	}
+ 
+@@ -8388,6 +8406,16 @@ calli_end:
+ 			n = read32 (ip + 1);
+ 			--sp;
+ 			src1 = sp [0];
++#if SIZEOF_REGISTER == 8
++			/* .NET Framework takes any native int, which a 64 bit one is here. */
++			if (src1->type == STACK_I8) {
++				int narrow_reg = alloc_ireg (cfg);
++				MonoInst *narrow;
++				EMIT_NEW_UNALU (cfg, narrow, OP_SEXT_I4, narrow_reg, src1->dreg);
++				narrow->type = STACK_I4;
++				src1 = narrow;
++			}
++#endif
+ 			if ((src1->type != STACK_I4) && (src1->type != STACK_PTR)) 
+ 				UNVERIFIED;
+ 
+@@ -8512,6 +8540,8 @@ calli_end:
+ 			}
+ 			if (il_op == MONO_CEE_STIND_R4 && sp [1]->type == STACK_R8)
+ 				sp [1] = convert_value (cfg, m_class_get_byval_arg (mono_defaults.single_class), sp [1]);
++			if (il_op == MONO_CEE_STIND_I8 && sp [1]->type == STACK_I4)
++				sp [1] = convert_value (cfg, m_class_get_byval_arg (mono_defaults.int64_class), sp [1]);
+ 			mini_emit_memory_store (cfg, m_class_get_byval_arg (stind_to_type (il_op)), sp [0], sp [1], ins_flag);
+ 			ins_flag = 0;
+ 			inline_costs += 1;
+@@ -9834,6 +9864,7 @@ calli_end:
+ 			} else if (il_op == MONO_CEE_STSFLD) {
+ 				MonoInst *store;
+ 
++				store_val = convert_value (cfg, ftype, store_val);
+ 				EMIT_NEW_STORE_MEMBASE_TYPE (cfg, store, ftype, ins->dreg, 0, store_val->dreg);
+ 				store->flags |= ins_flag;
+ 			} else {
+@@ -10074,7 +10105,8 @@ field_access_end:
+ 		}
+ 		case MONO_CEE_LDLEN:
+ 			--sp;
+-			if (sp [0]->type != STACK_OBJ)
++			/* .NET Framework takes an array read through a pointer as a native int too. */
++			if (sp [0]->type != STACK_OBJ && sp [0]->type != STACK_PTR && sp [0]->type != STACK_I8 && sp [0]->type != STACK_MP)
+ 				UNVERIFIED;
+ 
+ 			MONO_INST_NEW (cfg, ins, OP_LDLEN);
+diff --git a/mono/mini/mini-windows.c b/mono/mini/mini-windows.c
+index ffde9695..d8930924 100644
+--- a/mono/mini/mini-windows.c
++++ b/mono/mini/mini-windows.c
+@@ -489,6 +489,40 @@ mono_thread_state_init_from_handle (MonoThreadUnwindState *tctx, MonoThreadInfo
+ 	return TRUE;
+ }
+ 
++/*
++ * A thread's end comes here with the loader's lock held, and detaching waits: for a
++ * collection that is stopping the world, for the suspend lock, for other threads' locks.
++ * The one it waits for may itself be waiting for the loader's lock (opening an assembly is
++ * LoadLibrary, in GC unsafe mode): then neither goes on, and every later start and end of a
++ * thread stops behind them. The loader only needs its place in the list of modules to stay
++ * good meanwhile, and that place is this library, which stays loaded: so the lock is let go
++ * until the thread is detached. Wine's loader only; Windows' own isn't made for it.
++ */
++static LONG
++win32_leave_loader_lock (CRITICAL_SECTION **lock)
++{
++	LONG held = 0;
++
++	*lock = NULL;
++#if defined(TARGET_AMD64)
++	static int wine = -1;
++	if (wine < 0) {
++		HMODULE const ntdll = GetModuleHandleW (L"ntdll.dll");
++		wine = ntdll && GetProcAddress (ntdll, "wine_get_version") ? 1 : 0;
++	}
++	if (wine) {
++		guint8 *peb;
++		__asm__ ("movq %%gs:0x60, %0" : "=r" (peb));
++		*lock = *(CRITICAL_SECTION **)(peb + 0x110); /* PEB.LoaderLock */
++		if (*lock && (*lock)->OwningThread == (HANDLE)(gsize)GetCurrentThreadId ())
++			held = (*lock)->RecursionCount;
++	}
++#endif
++	for (LONG i = 0; i < held; ++i)
++		LeaveCriticalSection (*lock);
++	return held;
++}
++
+ BOOL
+ mono_win32_runtime_tls_callback (HMODULE module_handle, DWORD reason, LPVOID reserved, MonoWin32TLSCallbackType callback_type)
+ {
+@@ -508,7 +542,13 @@ mono_win32_runtime_tls_callback (HMODULE module_handle, DWORD reason, LPVOID res
+ 			FreeLibrary (coree_module_handle);
+ 		break;
+ 	case DLL_THREAD_DETACH:
+-		mono_thread_info_detach ();
++		if (mono_thread_info_current_unchecked ()) {
++			CRITICAL_SECTION *lock;
++			LONG const held = win32_leave_loader_lock (&lock);
++			mono_thread_info_detach ();
++			for (LONG i = 0; i < held; ++i)
++				EnterCriticalSection (lock);
++		}
+ 		break;
+ 
+ 	}
+diff --git a/mono/mini/mini.c b/mono/mini/mini.c
+index 0e097fa5..5e3d53bb 100644
+--- a/mono/mini/mini.c
++++ b/mono/mini/mini.c
+@@ -64,6 +64,8 @@
+ #include <mono/utils/mono-time.h>
+ 
+ #include "mini.h"
++#include <mono/metadata/mono-basic-block.h>
++#include <mono/metadata/mono-endian.h>
+ #include "seq-points.h"
+ #include "tasklets.h"
+ #include <string.h>
+@@ -3043,6 +3045,345 @@ is_simd_supported (MonoCompile *cfg)
+ 	return TRUE;
+ }
+ 
++/*
++ * IL in the order it runs.
++ *
++ * mono_method_to_ir () reads IL from its first byte to its last, and takes the evaluation stack
++ * to be empty where nothing before has branched to, as ECMA-335 III.1.7.5 says compilers may
++ * count on. .NET Framework doesn't ask for that: it imports the blocks control flow reaches, from
++ * the method's start, each with the stack its predecessor leaves. Protected programs are only
++ * tested with that: their blocks are shuffled, with values on the stack across backward branches,
++ * and with bytes that aren't code between them (RAGE Plugin Hook). So when a method is refused,
++ * its blocks are laid out again in the order control flow reaches them, unreachable ones left
++ * out and protected regions kept whole, and it is compiled once more from that.
++ */
++typedef struct {
++	guint32 start, end;	/* in the method's IL */
++	guint32 new_start, new_end;
++	int parent;
++	gboolean emitted;
++} ILRegion;
++
++typedef struct {
++	const guchar *code;
++	guint32 size;
++	MonoExceptionClause *clauses;
++	int num_clauses;
++	ILRegion *regions;	/* 0: the whole method */
++	int num_regions;
++	guint32 *new_pos;	/* by IL offset: the new offset of the instruction there, plus 1 */
++	GByteArray *out;
++	GArray *fixups;		/* of guint32: where, from where, to which IL offset */
++	gboolean bad;
++} ILOrder;
++
++static int
++il_region_find (ILOrder *o, guint32 start, guint32 end)
++{
++	for (int i = 0; i < o->num_regions; ++i)
++		if (o->regions [i].start == start && o->regions [i].end == end)
++			return i;
++	return -1;
++}
++
++static int
++il_region_add (ILOrder *o, guint32 start, guint32 len)
++{
++	int i;
++	if (!len || start >= o->size || len > o->size - start) {
++		o->bad = TRUE;
++		return 0;
++	}
++	if ((i = il_region_find (o, start, start + len)) >= 0)
++		return i;
++	o->regions [o->num_regions].start = start;
++	o->regions [o->num_regions].end = start + len;
++	return o->num_regions++;
++}
++
++/* The smallest region with offset in it. */
++static int
++il_region_of (ILOrder *o, guint32 offset)
++{
++	int found = 0;
++	for (int i = 1; i < o->num_regions; ++i)
++		if (offset >= o->regions [i].start && offset < o->regions [i].end &&
++		    o->regions [i].end - o->regions [i].start < o->regions [found].end - o->regions [found].start)
++			found = i;
++	return found;
++}
++
++/* The region directly in outer that leads to inner, or -1 when inner isn't in outer. */
++static int
++il_region_below (ILOrder *o, int outer, int inner)
++{
++	while (inner > 0 && o->regions [inner].parent != outer)
++		inner = o->regions [inner].parent;
++	return inner > 0 ? inner : -1;
++}
++
++static void
++il_put (ILOrder *o, const void *data, guint32 size)
++{
++	g_byte_array_append (o->out, (const guint8*)data, size);
++}
++
++static void
++il_put_target (ILOrder *o, guint32 base, guint32 target)
++{
++	guint32 fixup [3], zero = 0;
++	fixup [0] = o->out->len;
++	fixup [1] = base;
++	fixup [2] = target;
++	g_array_append_vals (o->fixups, fixup, 3);
++	il_put (o, &zero, 4);
++}
++
++static void
++il_put_branch (ILOrder *o, guint32 target)
++{
++	guchar op = 0x38;	/* br */
++	il_put (o, &op, 1);
++	il_put_target (o, o->out->len + 4, target);
++}
++
++static void il_emit_region (ILOrder *o, int region, GArray *outside);
++
++/* A branch to, or the code going on at, offset, whose region is in this one: its start. */
++static void
++il_enter_region (ILOrder *o, int region, guint32 offset, GArray *outside)
++{
++	int inner = il_region_below (o, region, il_region_of (o, offset));
++	if (inner < 0 || o->regions [inner].start != offset || o->regions [inner].emitted)
++		o->bad = TRUE;
++	else
++		il_emit_region (o, inner, outside);
++}
++
++static void
++il_emit_from (ILOrder *o, int region, guint32 at, GArray *todo)
++{
++	while (!o->bad) {
++		const guchar *ip = o->code + at, *next = ip, *end = o->code + o->size;
++		MonoOpcodeEnum op;
++		int size;
++		guint32 after, target;
++
++		if (at >= o->size) {
++			o->bad = TRUE;
++			return;
++		}
++		if (o->new_pos [at]) {
++			il_put_branch (o, at);
++			return;
++		}
++		if (il_region_of (o, at) != region) {
++			il_enter_region (o, region, at, todo);
++			return;
++		}
++		if ((size = mono_opcode_value_and_size (&next, end, &op)) <= 0) {
++			o->bad = TRUE;
++			return;
++		}
++		after = at + size;
++		o->new_pos [at] = o->out->len + 1;
++
++		switch (mono_opcodes [op].argument) {
++		case MonoShortInlineBrTarget:
++		case MonoInlineBrTarget: {
++			gboolean is_short = mono_opcodes [op].argument == MonoShortInlineBrTarget;
++			guchar code = *ip;
++			target = after + (is_short ? (gint32)(signed char)ip [1] : (gint32)read32 (ip + 1));
++			if (target >= o->size) {
++				o->bad = TRUE;
++				return;
++			}
++			if (is_short)
++				code = code == 0xde ? 0xdd : code + 0x0d;	/* leave.s, br.s ... blt.un.s */
++			il_put (o, &code, 1);
++			il_put_target (o, o->out->len + 4, target);
++			g_array_append_val (todo, target);
++			if (op == MONO_CEE_BR || op == MONO_CEE_BR_S || op == MONO_CEE_LEAVE || op == MONO_CEE_LEAVE_S)
++				return;
++			break;
++		}
++		case MonoInlineSwitch: {
++			guint32 n = read32 (ip + 1), base = o->out->len + 5 + 4 * n;
++			il_put (o, ip, 5);
++			for (guint32 i = 0; i < n; ++i) {
++				target = after + (gint32)read32 (ip + 5 + 4 * i);
++				if (target >= o->size) {
++					o->bad = TRUE;
++					return;
++				}
++				il_put_target (o, base, target);
++				g_array_append_val (todo, target);
++			}
++			break;
++		}
++		default:
++			il_put (o, ip, size);
++			break;
++		}
++		switch (op) {
++		case MONO_CEE_RET:
++		case MONO_CEE_THROW:
++		case MONO_CEE_RETHROW:
++		case MONO_CEE_ENDFINALLY:
++		case MONO_CEE_ENDFILTER:
++		case MONO_CEE_JMP:
++			return;
++		default:
++			break;
++		}
++		at = after;
++	}
++}
++
++/* The region's code, and after a protected one its handlers'; branches out of them in outside. */
++static void
++il_emit_region (ILOrder *o, int region, GArray *outside)
++{
++	ILRegion *r = &o->regions [region];
++	GArray *todo = g_array_new (FALSE, FALSE, sizeof (guint32));
++	guint32 at = r->start;
++
++	r->emitted = TRUE;
++	r->new_start = o->out->len;
++	g_array_append_val (todo, at);
++	while (todo->len && !o->bad) {
++		at = g_array_index (todo, guint32, todo->len - 1);
++		g_array_set_size (todo, todo->len - 1);
++		if (o->new_pos [at])
++			continue;
++		if (at < r->start || at >= r->end) {
++			if (outside)
++				g_array_append_val (outside, at);
++			else
++				o->bad = TRUE;
++		} else {
++			il_emit_from (o, region, at, todo);
++		}
++	}
++	r->new_end = o->out->len;
++	g_array_free (todo, TRUE);
++
++	for (int i = 0; region && i < o->num_clauses && !o->bad; ++i) {
++		MonoExceptionClause *c = &o->clauses [i];
++		int handler;
++		if (il_region_find (o, c->try_offset, c->try_offset + c->try_len) != region)
++			continue;
++		if (c->flags == MONO_EXCEPTION_CLAUSE_FILTER) {
++			int filter = il_region_find (o, c->data.filter_offset, c->handler_offset);
++			if (filter < 1 || o->regions [filter].emitted || o->regions [filter].parent != r->parent)
++				o->bad = TRUE;
++			else
++				il_emit_region (o, filter, outside);
++		}
++		handler = il_region_find (o, c->handler_offset, c->handler_offset + c->handler_len);
++		if (o->bad || handler < 1 || o->regions [handler].emitted || o->regions [handler].parent != r->parent)
++			o->bad = TRUE;
++		else
++			il_emit_region (o, handler, outside);
++	}
++}
++
++static gboolean
++cfg_error_is_invalid_program (MonoCompile *cfg)
++{
++	MonoErrorInternal *error = (MonoErrorInternal*)cfg->error;
++	return error->error_code == MONO_ERROR_INVALID_PROGRAM ||
++		(error->error_code == MONO_ERROR_GENERIC && error->exception_name && !strcmp (error->exception_name, "InvalidProgramException"));
++}
++
++/* A copy of header with its code in the order it runs, in cfg's memory, or NULL when it can't be. */
++static MonoMethodHeader *
++mono_il_in_order (MonoCompile *cfg, MonoMethodHeader *header)
++{
++	ILOrder o;
++	MonoMethodHeader *result = NULL;
++	size_t header_size = MONO_SIZEOF_METHOD_HEADER + header->num_locals * sizeof (MonoType*);
++
++	memset (&o, 0, sizeof (o));
++	o.code = header->code;
++	o.size = header->code_size;
++	o.clauses = header->clauses;
++	o.num_clauses = header->num_clauses;
++	o.regions = g_new0 (ILRegion, 3 * header->num_clauses + 1);
++	o.regions [0].end = o.size;
++	o.regions [0].parent = -1;
++	o.num_regions = 1;
++	for (int i = 0; i < o.num_clauses && !o.bad; ++i) {
++		MonoExceptionClause *c = &o.clauses [i];
++		il_region_add (&o, c->try_offset, c->try_len);
++		if (c->flags == MONO_EXCEPTION_CLAUSE_FILTER)
++			il_region_add (&o, c->data.filter_offset, c->handler_offset - c->data.filter_offset);
++		il_region_add (&o, c->handler_offset, c->handler_len);
++	}
++	for (int i = 1; i < o.num_regions && !o.bad; ++i) {
++		ILRegion *r = &o.regions [i];
++		for (int j = 1; j < o.num_regions; ++j) {
++			ILRegion *outer = &o.regions [j];
++			if (j == i || outer->end <= r->start || outer->start >= r->end)
++				continue;
++			if (outer->start <= r->start && outer->end >= r->end) {
++				if (outer->end - outer->start < o.regions [r->parent].end - o.regions [r->parent].start)
++					r->parent = j;
++			} else if (!(r->start <= outer->start && r->end >= outer->end)) {
++				o.bad = TRUE;	/* they overlap */
++			}
++		}
++	}
++	o.new_pos = g_new0 (guint32, o.size + 1);
++	o.out = g_byte_array_new ();
++	o.fixups = g_array_new (FALSE, FALSE, sizeof (guint32));
++	if (!o.bad)
++		il_emit_region (&o, 0, NULL);
++	for (guint i = 0; i < o.fixups->len && !o.bad; i += 3) {
++		guint32 where = g_array_index (o.fixups, guint32, i), base = g_array_index (o.fixups, guint32, i + 1);
++		guint32 to = o.new_pos [g_array_index (o.fixups, guint32, i + 2)];
++		if (!to) {
++			o.bad = TRUE;
++		} else {
++			to = to - 1 - base;
++			for (int b = 0; b < 4; ++b)
++				o.out->data [where + b] = (guint8)(to >> (8 * b));
++		}
++	}
++	if (!o.bad) {
++		guchar *code = (guchar*)mono_mempool_alloc (cfg->mempool, o.out->len);
++		int n = 0;
++		memcpy (code, o.out->data, o.out->len);
++		result = (MonoMethodHeader*)mono_mempool_alloc0 (cfg->mempool, header_size);
++		memcpy (result, header, header_size);
++		result->is_transient = FALSE;
++		result->code = code;
++		result->code_size = o.out->len;
++		result->clauses = (MonoExceptionClause*)mono_mempool_alloc0 (cfg->mempool, sizeof (MonoExceptionClause) * (o.num_clauses + 1));
++		for (int i = 0; i < o.num_clauses; ++i) {
++			MonoExceptionClause *c = &o.clauses [i], *to = &result->clauses [n];
++			ILRegion *try_region = &o.regions [il_region_find (&o, c->try_offset, c->try_offset + c->try_len)];
++			ILRegion *handler = &o.regions [il_region_find (&o, c->handler_offset, c->handler_offset + c->handler_len)];
++			if (!try_region->emitted)
++				continue;	/* never reached */
++			*to = *c;
++			to->try_offset = try_region->new_start;
++			to->try_len = try_region->new_end - try_region->new_start;
++			to->handler_offset = handler->new_start;
++			to->handler_len = handler->new_end - handler->new_start;
++			if (c->flags == MONO_EXCEPTION_CLAUSE_FILTER)
++				to->data.filter_offset = o.regions [il_region_find (&o, c->data.filter_offset, c->handler_offset)].new_start;
++			n++;
++		}
++		result->num_clauses = n;
++	}
++	g_free (o.regions);
++	g_free (o.new_pos);
++	g_byte_array_free (o.out, TRUE);
++	g_array_free (o.fixups, TRUE);
++	return result;
++}
++
+ /*
+  * mini_method_compile:
+  * @method: the method to compile
+@@ -3057,6 +3398,7 @@ is_simd_supported (MonoCompile *cfg)
+ MonoCompile*
+ mini_method_compile (MonoMethod *method, guint32 opts, MonoDomain *domain, JitFlags flags, int parts, int aot_method_index)
+ {
++	gboolean il_in_order = FALSE;
+ 	MonoMethodHeader *header;
+ 	MonoMethodSignature *sig;
+ 	MonoCompile *cfg;
+@@ -3254,6 +3596,14 @@ mini_method_compile (MonoMethod *method, guint32 opts, MonoDomain *domain, JitFl
+ 	}
+ 
+ 	header = cfg->header = mono_method_get_header_checked (cfg->method, cfg->error);
++	if (il_in_order && header) {
++		MonoMethodHeader *ordered = mono_il_in_order (cfg, header);
++		if (ordered) {
++			cfg->headers_to_free = g_slist_prepend_mempool (cfg->mempool, cfg->headers_to_free, header);
++			header = cfg->header = ordered;
++			cfg->il_in_order = TRUE;
++		}
++	}
+ 	if (!header) {
+ 		mono_cfg_set_exception (cfg, MONO_EXCEPTION_MONO_ERROR);
+ 		if (MONO_METHOD_COMPILE_END_ENABLED ())
+@@ -3426,6 +3776,16 @@ mini_method_compile (MonoMethod *method, guint32 opts, MonoDomain *domain, JitFl
+ 		}
+ 		g_assert (cfg->exception_type != MONO_EXCEPTION_GENERIC_SHARING_FAILED);
+ 
++		if (!il_in_order && !compile_aot && (cfg->exception_type == MONO_EXCEPTION_INVALID_PROGRAM ||
++		    (cfg->exception_type == MONO_EXCEPTION_MONO_ERROR && cfg_error_is_invalid_program (cfg))) &&
++		    (method->wrapper_type == MONO_WRAPPER_NONE || method->wrapper_type == MONO_WRAPPER_DYNAMIC_METHOD)) {
++			/* As .NET Framework reads it (mono_il_in_order ()) */
++			il_in_order = TRUE;
++			mono_error_cleanup (cfg->error);
++			mono_destroy_compile (cfg);
++			goto restart_compile;
++		}
++
+ 		if (MONO_METHOD_COMPILE_END_ENABLED ())
+ 			MONO_PROBE_METHOD_COMPILE_END (method, FALSE);
+ 		/* cfg contains the details of the failure, so let the caller cleanup */
+diff --git a/mono/mini/mini.h b/mono/mini/mini.h
+index 4cc49124..e3081657 100644
+--- a/mono/mini/mini.h
++++ b/mono/mini/mini.h
+@@ -1432,6 +1432,7 @@ typedef struct {
+ 	guint            check_pinvoke_callconv : 1;
+ 	guint            has_unwind_info_for_epilog : 1;
+ 	guint            disable_inline : 1;
++	guint            il_in_order : 1; /* cfg->header is a copy with its code in the order it runs */
+ 	/* Disable inlining into caller */
+ 	guint            no_inline : 1;
+ 	guint            gshared : 1;
+-- 
+2.43.0
+

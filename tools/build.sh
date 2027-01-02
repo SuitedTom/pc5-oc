@@ -788,6 +788,10 @@ EOF_SOURCES
     # PC5's own pictures: its logo, the controller, the backdrop and the cover a game without one gets (pc5_ui.c).
     mkdir -p "$app/pc5/ui"
     cp "$here"/art/ui/* "$app/pc5/ui/"
+    # What runs RAGE Plugin Hook, and with it LSPDFR, inside GTA V: PC5 puts it into the game's
+    # folder (pc5_rph.c). Made by tools/rph-inside/build.sh, and kept in the repository as tried on the console.
+    mkdir -p "$app/pc5/rph"
+    cp "$here"/tools/rph-inside/files/* "$app/pc5/rph/"
     # Mozilla's roots as Debian ships them, for the covers' HTTPS (the console's own come first).
     for root in /usr/share/ca-certificates/mozilla/*.crt; do cat "$root"; echo; done > "$app/pc5/ca-certificates.crt"
     # The same roots for the games, where Wine's crypt32 reads them (prospero-win's Wine patch 0878):

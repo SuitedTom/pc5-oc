@@ -28,6 +28,7 @@ void pc5_web_host_init(void);   /* the same */
 #include "pc5_qr.h"
 #include "pc5_report.h"
 #include "pc5_play.h"
+#include "pc5_rph.h"
 #include "pc5_pe.h"
 #include "pc5_settings.h"
 #include "pc5_source.h"
@@ -12939,6 +12940,106 @@ static void test_steam_script(void)
     CHECK(pc5_prefix_steam_script(root, "fnv", dir, "C:\\Games\\Fallout New Vegas") == 0, "nothing again");
 }
 
+/* GTA V with RAGE Plugin Hook (pc5_rph_files): the launcher's files beside GTA5.exe, this app's
+ * own following its updates, the player's two never changed; any other folder left alone. */
+static void test_rph(void)
+{
+    static const char *const files[] = { "rph_inside.asi", "rph_inside_host.dll", "libmono-2.0-x86_64.dll", "rph_inside.ini", "Startup.rphs" };
+    char app[PC5_PATH], dir[PC5_PATH], file[PC5_PATH], from[PC5_PATH], told[200], big[70001];
+    path(app, sizeof(app), "%s/rph/app", work);
+    path(dir, sizeof(dir), "%s/rph/Grand Theft Auto V", work);
+    for (size_t i = 0; i < 5; i++) {
+        path(from, sizeof(from), "%s/pc5/rph/%s", app, files[i]);
+        write_text(from, files[i]);
+    }
+    memset(big, 'm', sizeof(big) - 1);   /* more than is compared at a time */
+    big[sizeof(big) - 1] = 0;
+    path(from, sizeof(from), "%s/pc5/rph/libmono-2.0-x86_64.dll", app);
+    write_text(from, big);
+
+    path(file, sizeof(file), "%s/PlayGTAV.exe", dir);
+    write_text(file, "MZ");
+    path(file, sizeof(file), "%s/GTA5.exe", dir);
+    write_text(file, "MZ");
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 0 && !told[0], "GTA V without RAGE Plugin Hook: nothing, and nothing said");
+    path(file, sizeof(file), "%s/rph_inside.asi", dir);
+    CHECK(!pc5_exists(file), "and no file");
+
+    path(file, sizeof(file), "%s/RagePluginHook.EXE", dir);   /* in any case, as Windows finds it */
+    write_text(file, "MZ");
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 4 && !strncmp(told, "4 files put into the game's folder; no dinput8.dll", 50),
+          "the launcher and its settings: %s", told);
+    for (size_t i = 0; i < 4; i++) {
+        path(file, sizeof(file), "%s/%s", dir, files[i]);
+        path(from, sizeof(from), "%s/pc5/rph/%s", app, files[i]);
+        CHECK(same_files(file, from), "%s is the app's", files[i]);
+    }
+    path(file, sizeof(file), "%s/Startup.rphs", dir);
+    CHECK(!pc5_exists(file), "nothing for RAGE Plugin Hook to load without LSPDFR");
+
+    path(file, sizeof(file), "%s/dinput8.dll", dir);
+    write_text(file, "MZ");
+    path(file, sizeof(file), "%s/Plugins/LSPD First Response.dll", dir);
+    write_text(file, "MZ");
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 1 && !strcmp(told, "1 file put into the game's folder"), "with LSPDFR: %s", told);
+    path(file, sizeof(file), "%s/Startup.rphs", dir);
+    CHECK(file_is(file, "Startup.rphs"), "its Startup.rphs");
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 0 && !strcmp(told, "up to date"), "nothing the next time: %s", told);
+
+    /* An older launcher is replaced, also one of the same size, or different only past the first piece. */
+    path(file, sizeof(file), "%s/rph_inside.asi", dir);
+    write_text(file, "rph_inside.ASI");
+    path(file, sizeof(file), "%s/libmono-2.0-x86_64.dll", dir);
+    big[sizeof(big) - 2] = 'o';
+    write_text(file, big);
+    path(file, sizeof(file), "%s/rph_inside_host.dll", dir);
+    write_text(file, "rph_inside_host.dll, longer");
+    /* The player's own stay. */
+    path(file, sizeof(file), "%s/rph_inside.ini", dir);
+    write_text(file, "[Inside]\r\nAcceptDisclaimer=1\r\nDelaySeconds=60\r\n");
+    path(file, sizeof(file), "%s/Startup.rphs", dir);
+    write_text(file, "LoadPlugin \"Mine.dll\"");
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 3, "an older launcher replaced: %s", told);
+    for (size_t i = 0; i < 3; i++) {
+        path(file, sizeof(file), "%s/%s", dir, files[i]);
+        path(from, sizeof(from), "%s/pc5/rph/%s", app, files[i]);
+        CHECK(same_files(file, from), "%s is the app's again", files[i]);
+    }
+    path(file, sizeof(file), "%s/rph_inside.ini", dir);
+    CHECK(file_is(file, "[Inside]\r\nAcceptDisclaimer=1\r\nDelaySeconds=60\r\n"), "the player's settings kept");
+    path(file, sizeof(file), "%s/Startup.rphs", dir);
+    CHECK(file_is(file, "LoadPlugin \"Mine.dll\""), "and their Startup.rphs");
+
+    /* Update=0: a launcher of the player's own stays, a missing file still comes. */
+    path(file, sizeof(file), "%s/rph_inside.ini", dir);
+    write_text(file, "[Inside]\r\n update = 0 ; my own\r\n");
+    path(file, sizeof(file), "%s/rph_inside.asi", dir);
+    write_text(file, "mine");
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 0 && strstr(told, "left as it is") && file_is(file, "mine"), "Update=0: %s", told);
+    path(file, sizeof(file), "%s/rph_inside_host.dll", dir);
+    unlink(file);
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 1 && file_is(file, "rph_inside_host.dll"), "a missing one put back: %s", told);
+    path(file, sizeof(file), "%s/rph_inside.ini", dir);
+    write_text(file, "[Inside]\n; Update=0\nUpdate=1\n");
+    path(file, sizeof(file), "%s/rph_inside.asi", dir);
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 1 && file_is(file, "rph_inside.asi"), "Update=1, and a line that is a comment: %s", told);
+
+    /* An app without the files says so, and leaves what is there. */
+    path(from, sizeof(from), "%s/rph/other-app", work);
+    path(file, sizeof(file), "%s/rph_inside.asi", dir);
+    CHECK(pc5_rph_files(from, dir, told, sizeof(told)) == -1 && !strncmp(told, "ERROR: ", 7) && file_is(file, "rph_inside.asi"), "no files in the app: %s", told);
+    path(file, sizeof(file), "%s/rph_inside.asi.pc5-part", dir);
+    CHECK(!pc5_exists(file), "and no piece of one left behind");
+
+    /* Another game with a program of that name, and no folder at all. */
+    path(file, sizeof(file), "%s/rph/Other Game/RAGEPluginHook.exe", work);
+    write_text(file, "MZ");
+    path(dir, sizeof(dir), "%s/rph/Other Game", work);
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 0 && !told[0], "not GTA V: left alone");
+    path(dir, sizeof(dir), "%s/rph/Nowhere", work);
+    CHECK(pc5_rph_files(app, dir, told, sizeof(told)) == 0 && !told[0], "no such folder");
+}
+
 /* The Steam store's pieces that need no network: protobuf, base64, the chunk checksum, its
  * decryption and decoding (zstd, LZMA), binary and text KeyValues, an installed game's record. */
 static uint8_t steam_hex_byte(const char *hex)
@@ -15020,6 +15121,7 @@ int main(int argc, char **argv)
     test_gamezip();
     test_dotnet_heap();
     test_steam_script();
+    test_rph();
     test_unity_direct3d();
     test_keyboard();
     test_named_libraries();

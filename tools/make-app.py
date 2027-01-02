@@ -180,6 +180,8 @@ def main() -> int:
                    "win/wine/share/wine/fonts/DroidSansFallbackFull.ttf",
                    "LICENSES/liberation-fonts/LICENSE", "LICENSES/droid-sans-fallback/NOTICE",
                    "pc5/steam/steam_api.dll", "pc5/steam/steam_api64.dll", "LICENSES/gbe_fork/LICENSE",
+                   "pc5/rph/rph_inside.asi", "pc5/rph/rph_inside_host.dll", "pc5/rph/libmono-2.0-x86_64.dll",
+                   "pc5/rph/rph_inside.ini", "pc5/rph/Startup.rphs",
                    "pc5/lang/de.po", "pc5/lang/ja.po", "pc5/fonts-ja.bin", "pc5/fonts-ko.bin", "pc5/fonts-zh-Hans.bin",
                    "pc5/fonts-zh-Hant.bin", "LICENSES/noto-sans-kr/LICENSE"):
         if not (app / needed).is_file():
@@ -281,6 +283,10 @@ Built from <https://github.com/bornaradusin/PC5> at commit {repo_commit}:
   `steam_api64.dll`, unchanged. PC5 puts one in place of Valve's library in a game that has
   it before the game starts, and keeps Valve's beside it; its source is in the sources
   archive.
+- `pc5/rph`: what runs RAGE Plugin Hook, and with it LSPDFR, inside GTA V (that repository's
+  `tools/rph-inside`; neither of the two is part of this app). PC5 puts it into the game's
+  folder when RAGEPluginHook.exe is there. Its `libmono-2.0-x86_64.dll` is Wine Mono's runtime
+  built with that repository's `patches/wine-mono`, for that game only.
 - `pc5/fonts.bin`: Inter 4.1 (<https://github.com/rsms/inter>, SIL Open Font License 1.1)
   drawn into an atlas by `tools/make-font.py`.
 - `pc5/ca-certificates.crt`: Mozilla's root certificates as Debian's ca-certificates
