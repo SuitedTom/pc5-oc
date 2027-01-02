@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC5 · Library appearance</title>
+<link rel="icon" href="{{art/web/favicon.jpg}}">
+<meta name="theme-color" content="#0b0a07">
+<style>
+{{title/pc5_web_style.css}}</style>
+</head>
+<body class="qr">
+<header><div class="wrap"><h1><img class="logo" src="{{art/web/logo.png}}" alt="PC5"></h1></div></header>
+<main class="wrap"><h2>Library appearance</h2><p class="lead">Give a game your own pictures, music or video. What it has now stays until the new file is checked.</p>
+<div class="step" style="margin-top:0"><h3>Game</h3><input id="search" type="search" placeholder="Find a game" aria-label="Find a game" hidden><div class="strip" id="strip"></div></div>
+<div class="step"><h3>What to change</h3><div class="kinds" id="kinds"></div></div>
+<div class="step"><h3>File</h3><label class="pick" id="pick"><span class="thumb" id="thumb"></span><span class="grow"><b id="fname"></b><small id="fhelp"></small></span><input id="file" type="file"></label></div>
+<p class="dim" style="font-size:13px;margin-top:10px">Keep PC5 open. This link expires after 10 idle minutes.</p></main><div class="bar"><progress id="progress" max="1" value="0" hidden></progress><p id="status" class="say dim" role="status">Loading your library…</p><div><button class="main" id="send" disabled>Send to PC5</button><button id="cancel" class="main" hidden style="background:var(--up);color:var(--text);border-color:var(--line)">Cancel</button></div></div>
+<script>
+"use strict";
+{{title/pc5_web_upload.js}}const base = location.pathname.replace(/\/$/, "");
+let list = [], game = null;
+const ready = () => { $("send").disabled = !file || !game; };
+/* A game's cover over its first letter, which stays where PC5 keeps none; again, once a new one is sent. */
+function cover(art, g, again) {
+  const i = new Image(), before = art.querySelector("img");
+  i.alt = ""; i.loading = "lazy"; i.onerror = () => i.remove(); i.onload = () => before && before.remove();
+  i.src = base + "/cover/" + encodeURIComponent(g.id) + (again ? "?" + Date.now() : "");
+  art.append(i);
+}
+function draw() {
+  $("strip").replaceChildren(...list.map(g => {
+    const b = document.createElement("button"), a = document.createElement("span"), n = document.createElement("b");
+    b.className = "tile"; a.className = "art"; a.textContent = g.title.slice(0, 1); n.textContent = g.title;
+    cover(a, g); b.append(a, n); b.setAttribute("aria-pressed", g === game); b.dataset.name = g.title.toLowerCase();
+    b.onclick = () => { game = g; for (const o of $("strip").children) o.setAttribute("aria-pressed", o === b); ready(); };
+    return b;
+  }));
+}
+$("search").oninput = () => { const words = $("search").value.trim().toLowerCase(); for (const b of $("strip").children) b.hidden = !b.dataset.name.includes(words); };
+for (const [k, name, icon] of KINDS) {
+  const b = document.createElement("button"); b.innerHTML = I[icon]; b.append(t(name)); b.setAttribute("aria-pressed", k === kind);
+  b.onclick = () => { kind = k; for (const o of $("kinds").children) o.setAttribute("aria-pressed", o === b); $("file").value = ""; pick(null); };
+  $("kinds").append(b);
+}
+/* PC5 checks the file on the console: ask until it has answered. */
+async function poll(end) {
+  try {
+    const r = await fetch(base + "/status", { cache: "no-store" });
+    if (!r.ok) throw Error();
+    const x = await r.json();
+    if (x.processing || x.ready) { say(t("PC5 is validating and saving. Please wait…")); setTimeout(poll, 1000, end); return; }
+    if (x.result === 1) {
+      if (kind === 0) cover($("strip").querySelector("[aria-pressed=true] .art"), game, true);
+      $("file").value = ""; pick(null); end(t("Saved to this game. You may send another file."), "good");
+    } else end(t("Import failed or was cancelled. Your previous media was kept. Check the TV."), "bad");
+  } catch { end(t("Connection unavailable. Check the TV and network."), "bad"); }
+}
+$("send").onclick = () => { if (file && game) upload(base + "/upload/" + encodeURIComponent(game.id) + "/" + kind + file.name.slice(file.name.lastIndexOf(".")).toLowerCase(), poll); };
+fetch(base + "/games", { cache: "no-store" }).then(r => { if (!r.ok) throw Error(); return r.json(); }).then(x => { list = x; $("search").hidden = x.length < 6; draw(); say(x.length ? "" : t("No games PC5 installed.")); })
+  .catch(() => say(t("Link expired. Open a new QR code."), "bad"));
+pick(null);
+</script>
+</body>
+</html>

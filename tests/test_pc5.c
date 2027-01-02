@@ -8469,25 +8469,35 @@ static void test_game(const char *fonts_path)
     }
     CHECK(frame != NULL && !game.matrix_failed, "loading frames");
     if (frame) {
-        int blue = 0, words = 0, name = 0, arc = 0;
+        int gold = 0, words = 0, name = 0, arc = 0;
         for (int i = 0; i < PC5_MATRIX_WIDTH * PC5_MATRIX_HEIGHT; i++) {
             uint32_t p = frame[i], r = (p >> 16) & 255, b = p & 255;
-            blue += b > 120 && b > r * 2;
+            gold += r > 120 && r > b * 2;
         }
         for (int y = 655; y < 690; y++)   /* the words, left of the circle in the corner */
             for (int x = 900; x < 1200; x++) words += (frame[y * PC5_MATRIX_WIDTH + x] >> 8 & 0xff) > 170;
-        for (int y = 330; y < 380; y++)   /* where the matrix put the game's name: the picture's computer now */
-            for (int x = 400; x < 880; x++) {
-                uint32_t p = frame[y * PC5_MATRIX_WIDTH + x];
-                name += (p >> 16 & 255) > 200 && (p >> 8 & 255) > 200 && (p & 255) > 200;
-            }
         for (int y = 656; y < 688; y++)   /* the circle, in the bottom right corner */
             for (int x = 1212; x < 1244; x++) {
                 uint32_t p = frame[y * PC5_MATRIX_WIDTH + x];
-                arc += (p & 255) > 200 && (p >> 16 & 255) < 90;
+                arc += (p >> 16 & 255) > 225 && (p >> 8 & 255) > 160 && (p & 255) < 110;
             }
-        CHECK(blue > 20000 && words > 100 && name < 50, "the picture %d, the words %d, no name %d", blue, words, name);
+        /* No name: a game called something else shows the same. */
+        Pc5GameSession other;
+        const uint32_t *same = NULL;
+        memset(&other, 0, sizeof(other));
+        other.ops = game.ops;
+        pc5_copy(other.app, sizeof(other.app), game.app);
+        pc5_copy(other.root, sizeof(other.root), game.root);
+        pc5_copy(other.title, sizeof(other.title), "A Longer Name Than The Other's");
+        for (uint64_t t = 0; t < 2000; t += 33) {
+            const uint32_t *next = pc5_game_loading(&other, 20000 + t);
+            if (next) same = next;
+        }
+        for (int i = 0; same && i < PC5_MATRIX_WIDTH * PC5_MATRIX_HEIGHT; i++) name += frame[i] != same[i];
+        CHECK(gold > 20000 && words > 300, "the picture %d, the words %d", gold, words);
+        CHECK(same && !name, "no name: %d pixels of another game's differ", name);
         CHECK(arc > 10, "the circle's turning part: %d", arc);
+        pc5_game_loading_done(&other);
     }
     pc5_game_loading_done(&game);
     CHECK(pc5_game_loading(&game, 40000) == NULL, "none after the first picture");

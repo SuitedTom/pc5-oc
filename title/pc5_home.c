@@ -11,7 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define TILE_TINT 0xff2a3442u   /* the screens' own background, for a game without a cover */
+#define TILE_TINT 0xff3b3520u   /* the screens' own background, for a game without a cover */
 
 /* 1 when dir is id's tile: an app of its own for it (pc5-tile.json, pc5_tile.h), or a
  * forwarder that starts PC5 with id (its "--rom" argument). */

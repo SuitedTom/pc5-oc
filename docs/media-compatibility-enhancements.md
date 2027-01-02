@@ -89,8 +89,8 @@ large transfer is not limited to ten minutes. The original single-file QR keeps
 its existing ten-minute lifetime.
 If the existing web server was off, the temporary server serves only capability
 routes and stops on leaving; if it was on, its original state and Basic login
-remain. The capability exposes only installed-game names/IDs and the appearance
-upload, not game launch, arbitrary files, logs or launch options. One upload is
+remain. The capability exposes only installed-game names/IDs, their covers and the
+appearance upload, not game launch, arbitrary files, logs or launch options. One upload is
 allowed at a time and its game/type stays fixed until UI validation finishes.
 
 ## Validation

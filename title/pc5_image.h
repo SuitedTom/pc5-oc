@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PC5: pictures. JPEG and PNG decoding (stb_image), PNG writing
+/* PC5: pictures. JPEG and PNG decoding (stb_image), PNG and JPEG writing
  * (stb_image_write), resizing, covers filling the 2:3 frame, and the stored
  * cover file. */
 #ifndef PC5_IMAGE_H
@@ -31,6 +31,8 @@ void pc5_image_blur(Pc5Image *image, int radius);
 
 /* image as a PNG file in out (RGB, its alpha dropped); 0, or -1 out of memory. */
 int pc5_image_png(const Pc5Image *image, Pc5Buf *out);
+/* The same as a JPEG of a quality of 1 to 100. */
+int pc5_image_jpeg(const Pc5Image *image, int quality, Pc5Buf *out);
 
 /* The cover file: "PC5D", width, height, tint, then the pixels. */
 int pc5_cover_save(const char *path, const Pc5Image *cover, uint32_t tint);

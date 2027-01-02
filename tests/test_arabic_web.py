@@ -32,7 +32,7 @@ try:
         assert dictionary['lang'] == 'ar' and dictionary['strings']['Cover'] == 'الغلاف'
         assert '<' not in match[1]
         assert "pc5Language.lang==='ar'?'rtl':'ltr'" in html
-        assert "t('Uploading…')" in html
+        assert 't("Uploading…")' in html
         assert len(re.findall('<script>', html)) == len(re.findall('</script>', html)) == 2
         Path(export).mkdir(parents=True, exist_ok=True)
         (Path(export) / (name + '.html')).write_text(html, encoding='utf8')

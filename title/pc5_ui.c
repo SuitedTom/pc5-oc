@@ -58,17 +58,17 @@ enum { COVER_W = 200, COVER_H = 300, COVER_GAP = 18, ROW_TOP = 612, CHOSEN_W = 2
 
 
 #define C_TEXT 0xffffffffu
-#define C_DIM 0xff9aa3afu
-#define C_FAINT 0xff6b7280u
-#define C_ICON 0xffd7dce3u
-#define C_PANEL 0xff121419u
-#define C_EDGE 0xff262a33u
-#define C_ROW 0xff1d222bu
-#define C_ACCENT 0xff7c9cffu
+#define C_DIM 0xffb5ab95u
+#define C_FAINT 0xff857b66u
+#define C_ICON 0xffebe3d0u
+#define C_PANEL 0xff15140fu
+#define C_EDGE 0xff302c22u
+#define C_ROW 0xff27231au
+#define C_ACCENT 0xfff0bd45u
 #define C_WARN 0xfff5b342u
 #define C_BAD 0xffff6b6bu
 #define C_RED 0xffe5484du
-#define C_DEFAULT_TINT 0xff2a3442u
+#define C_DEFAULT_TINT 0xff3b3520u
 
 /* The library's tabs (Settings and Install open their pages), and the Library tab's lists. */
 enum { TAB_HOME, TAB_LIBRARY, TAB_COMPATIBILITY, TAB_INSTALL, TAB_SETTINGS, TABS };
@@ -824,7 +824,7 @@ struct Pc5Ui {
     uint8_t favourite[PC5_MAX_GAMES];   /* prefixes/<prefix>/pc5/favourite.txt is there; read with the library */
     /* PC5's pictures (the app's pc5/ui/: logo.png, controller.png, hero.png, cover.png), each
      * left empty when there is none: drawn instead. */
-    Pc5Image art_logo, art_controller, art_hero, art_cover, art_boot, art_sweep;
+    Pc5Image art_logo, art_controller, art_hero, art_cover, art_boot, art_boot_chevron, art_boot_off;
     Pc5Image art_icons[12];        /* ICON_*: the buttons and marks (pc5/ui/btn-*.png, icon-*.png) */
     int hero_backdrop;             /* the backdrop is PC5's own picture (art_hero), not the glow */
     uint64_t boot_at;              /* the first frame's time, for the logo as PC5 opens (config.boot) */
@@ -1221,19 +1221,22 @@ enum { ICON_CROSS, ICON_CIRCLE, ICON_TRIANGLE, ICON_SQUARE, ICON_L1, ICON_R1, IC
 
 static void load_art(Pc5Ui *ui, const char *fonts)
 {
-    static const char *const names[] = { "logo.png", "controller.png", "hero.jpg", "cover.jpg", "boot.jpg", "sweep.png",
+    enum { BOOT = 4, OWN = 7 };   /* where the opening's pictures start, and the icons */
+    static const char *const names[] = { "logo.png", "controller.png", "hero.jpg", "cover.jpg", "boot.jpg", "boot-chevron.jpg", "boot-off.jpg",
                                          "btn-cross.png", "btn-circle.png", "btn-triangle.png", "btn-square.png",
                                          "btn-l1.png", "btn-r1.png", "btn-r3.png", "btn-options.png", "icon-star.png",
                                          "icon-usb.png", "icon-warning.png", "icon-gear.png" };
-    Pc5Image *images[6 + ICONS] = { &ui->art_logo, &ui->art_controller, &ui->art_hero, &ui->art_cover, &ui->art_boot, &ui->art_sweep };
-    for (int i = 0; i < ICONS; i++) images[6 + i] = &ui->art_icons[i];
+    Pc5Image *images[OWN + ICONS] = { &ui->art_logo, &ui->art_controller, &ui->art_hero, &ui->art_cover, &ui->art_boot,
+                                      &ui->art_boot_chevron, &ui->art_boot_off };
+    for (int i = 0; i < ICONS; i++) images[OWN + i] = &ui->art_icons[i];
     char dir[PC5_PATH], path[PC5_PATH];
     pc5_copy(dir, sizeof(dir), fonts ? fonts : "");
     char *slash = strrchr(dir, '/');
     if (!slash) return;
     *slash = 0;
-    for (int i = 0; i < 6 + ICONS; i++) {
+    for (int i = 0; i < OWN + ICONS; i++) {
         Pc5Buf bytes = { 0 };
+        if (i >= BOOT && i < OWN && !ui->config.boot) continue;
         if (!pc5_format(path, sizeof(path), "%s/ui/%s", dir, names[i]) && !pc5_read_file(path, &bytes, 16u << 20) &&
             pc5_image_decode(bytes.data, bytes.len, images[i]))
             *images[i] = (Pc5Image){ 0 };
@@ -1252,7 +1255,7 @@ static void make_backdrop(Pc5Ui *ui)
     if (!ui->falloff || !ui->backdrop || !ui->composed) return;
     for (int y = 0; y < H; y++) {
         float t = (float)y / (H - 1);
-        int r = (int)(13 + (5 - 13) * t), g = (int)(15 + (6 - 15) * t), b = (int)(20 + (9 - 20) * t);
+        int r = (int)(16 + (7 - 16) * t), g = (int)(15 + (6 - 15) * t), b = (int)(11 + (4 - 11) * t);
         for (int x = 0; x < width; x++) {
             /* A soft ellipse behind the chosen cover, and a faint floor. */
             float dx = (x - width / 2.0f) / 1150.0f, dy = (y - 430.0f) / 640.0f, d = dx * dx + dy * dy;
@@ -1438,7 +1441,8 @@ void pc5_ui_destroy(Pc5Ui *ui)
     pc5_image_free(&ui->art_hero);
     pc5_image_free(&ui->art_cover);
     pc5_image_free(&ui->art_boot);
-    pc5_image_free(&ui->art_sweep);
+    pc5_image_free(&ui->art_boot_chevron);
+    pc5_image_free(&ui->art_boot_off);
     for (int i = 0; i < ICONS; i++) pc5_image_free(&ui->art_icons[i]);
     for (int i = 0; i < LOGOS_KEPT; i++) pc5_image_free(&ui->logos[i].image);
     for (int i = 0; i < BGS_KEPT; i++) pc5_free(ui->bg_kept[i].px);
@@ -7424,8 +7428,8 @@ static int button_glyph(Pc5Ui *ui, Pc5Canvas *c, Glyph glyph, int x, int y)
         const char *text = glyph == G_OPTIONS ? "OPTIONS" : glyph == G_L1 ? "L1" : glyph == G_R1 ? "R1" : glyph == G_R3 ? "R3" : glyph == G_L2 ? "L2" : glyph == G_R2 ? "R2" : "L2 R2";
         int tw = pc5_text_width(&ui->fonts, PC5_FACE_BUTTON, text), w = tw + 24;
         /* white with dark letters, as PC5's pictures of the buttons */
-        pc5_round_rect(c, x, cy - 15, w, 30, 15, 0xf2ffffffu);
-        pc5_text(c, &ui->fonts, PC5_FACE_BUTTON, x + w / 2, (int)cy + 6, 0xff15171cu, text, 0, 1);
+        pc5_round_rect(c, x, cy - 15, w, 30, 15, 0xf2f0c458u);
+        pc5_text(c, &ui->fonts, PC5_FACE_BUTTON, x + w / 2, (int)cy + 6, 0xff191610u, text, 0, 1);
         return w;
     }
     if (glyph == G_L1R1) {
@@ -7433,8 +7437,8 @@ static int button_glyph(Pc5Ui *ui, Pc5Canvas *c, Glyph glyph, int x, int y)
         return w1 + 8 + button_glyph(ui, c, right_to_left() ? G_L1 : G_R1, x + w1 + 8, y);
     }
     /* a white button with its symbol dark on it */
-    const uint32_t ink = 0xff15171cu;
-    pc5_circle(c, cx, cy, r, 0xf2ffffffu);
+    const uint32_t ink = 0xff191610u;
+    pc5_circle(c, cx, cy, r, 0xf2f0c458u);
     switch (glyph) {
     case G_UP_PAD:
         pc5_line(c, cx, cy + 7, cx, cy - 7, 2, ink);
@@ -7510,8 +7514,8 @@ static void dim(Pc5Canvas *c, int alpha) { veil(c, (uint32_t)alpha << 24); }
 static void panel(Pc5Canvas *c, float x, float y, float w, float h)
 {
     pc5_shadow(c, x, y, w, h, 28, 44, 0x90000000u);
-    pc5_shadow(c, x, y, w, h, 28, 18, 0x264d7cffu);
-    pc5_round_rect(c, x, y, w, h, 28, 0xf2121620u);
+    pc5_shadow(c, x, y, w, h, 28, 18, 0x26d99a1cu);
+    pc5_round_rect(c, x, y, w, h, 28, 0xf217150fu);
     pc5_round_frame(c, x, y, w, h, 28, 1.5f, 0x47ffffffu);
 }
 
@@ -7524,7 +7528,7 @@ static void progress_bar(Pc5Canvas *c, float x, float y, float w, double fractio
 {
     if (fraction < 0) fraction = 0;
     if (fraction > 1) fraction = 1;
-    pc5_round_rect(c, x, y, w, 12, 6, 0xff262b35u);
+    pc5_round_rect(c, x, y, w, 12, 6, 0xff302b1eu);
     if (fraction > 0) pc5_round_rect(c, x, y, (float)(w * fraction < 12 ? 12 : w * fraction), 12, 6, color);
 }
 
@@ -7621,7 +7625,7 @@ static void backdrop(Pc5Ui *ui, Pc5Canvas *c)
     uint32_t glow = pc5_rgba((int)ui->glow[0], (int)ui->glow[1], (int)ui->glow[2], 255);
     BackdropPlan plan = { .width = screen_width(ui) };
 
-    if (!ui->backdrop || !ui->composed || c->w != W || c->h != H || c->side != ui->side) { pc5_clear(c, 0xff07080au); return; }
+    if (!ui->backdrop || !ui->composed || c->w != W || c->h != H || c->side != ui->side) { pc5_clear(c, 0xff090805u); return; }
     uint64_t since = ui->now - ui->bg_fade_at;
     int fading = since < BG_FADE_MS;
     plan.to = ui->bg_has ? ui->bg : ui->composed;
@@ -7712,8 +7716,8 @@ static int spaced_caps(Pc5Ui *ui, Pc5Canvas *c, Pc5Face face, int x, int y, uint
 
 /* ---- drawing: Home, Games and Library ----------------------------------------------------- */
 
-#define C_BLUE 0xff4d7cffu
-#define C_GLASS 0xf7121620u
+#define C_GOLD 0xffd99a1cu
+#define C_GLASS 0xf717150fu
 
 /* text in capitals with letter spacing, from x (left), on one line; its width */
 static int caps_left(Pc5Ui *ui, Pc5Canvas *c, Pc5Face face, int x, int y, uint32_t color, const char *text, int spacing)
@@ -7729,18 +7733,18 @@ static int pill(Pc5Ui *ui, Pc5Canvas *c, int x, int y, int h, const char *text, 
     int tw = pc5_text_width(&ui->fonts, PC5_FACE_SMALL, text), w = tw + 44;
     if (filled < 0) {
         /* a chip: a rounded box, as Home's settings show */
-        pc5_round_rect(c, x, y, w, h, 12, 0x73080a10u);
+        pc5_round_rect(c, x, y, w, h, 12, 0x730c0a06u);
         pc5_round_frame(c, x, y, w, h, 12, 1.5f, 0x4dffffffu);
-        pc5_text(c, &ui->fonts, PC5_FACE_SMALL, x + 22, y + h / 2 + 9, 0xf2ffffffu, text, 0, 0);
+        pc5_text(c, &ui->fonts, PC5_FACE_SMALL, x + 22, y + h / 2 + 9, 0xf2f0c458u, text, 0, 0);
         return w;
     }
     if (filled) {
-        pc5_round_rect(c, x, y, w, h, h / 2.0f, 0xf2ffffffu);
-        pc5_text(c, &ui->fonts, PC5_FACE_SMALL, x + 22, y + h / 2 + 9, 0xff111318u, text, 0, 0);
+        pc5_round_rect(c, x, y, w, h, h / 2.0f, 0xf2f0c458u);
+        pc5_text(c, &ui->fonts, PC5_FACE_SMALL, x + 22, y + h / 2 + 9, 0xff15130eu, text, 0, 0);
     } else {
-        pc5_round_rect(c, x, y, w, h, h / 2.0f, 0x66080a10u);
+        pc5_round_rect(c, x, y, w, h, h / 2.0f, 0x660c0a06u);
         pc5_round_frame(c, x, y, w, h, h / 2.0f, 1.5f, 0x59ffffffu);
-        pc5_text(c, &ui->fonts, PC5_FACE_SMALL, x + 22, y + h / 2 + 9, 0xf2ffffffu, text, 0, 0);
+        pc5_text(c, &ui->fonts, PC5_FACE_SMALL, x + 22, y + h / 2 + 9, 0xf2f0c458u, text, 0, 0);
     }
     return w;
 }
@@ -7771,9 +7775,9 @@ static void top_bar(Pc5Ui *ui, Pc5Canvas *c)
         const char *name = T(tab_names[i]);
         int tw = pc5_text_width(&ui->fonts, PC5_FACE_LABEL, name), w = tw + 70;
         if (i == chosen) {
-            pc5_shadow(c, x, 42, w, 58, 29, 18, 0x704d7cffu);
-            pc5_round_rect(c, x, 42, w, 58, 29, 0x592a3f8cu);
-            pc5_round_frame(c, x, 42, w, 58, 29, 2.5f, 0xff8fb0ffu);
+            pc5_shadow(c, x, 42, w, 58, 29, 18, 0x70d99a1cu);
+            pc5_round_rect(c, x, 42, w, 58, 29, 0x595c4210u);
+            pc5_round_frame(c, x, 42, w, 58, 29, 2.5f, 0xffffd57au);
         }
         pc5_text(c, &ui->fonts, PC5_FACE_LABEL, x + 35, 81, i == chosen ? C_TEXT : 0xe6e3e7efu, name, 0, 0);
         x += w + 8;
@@ -7796,12 +7800,12 @@ static void hints_right(Pc5Ui *ui, Pc5Canvas *c, int y, const Hint *list, int co
     hints(ui, c, right_edge(c) - width, y, list, count);
 }
 
-/* A cover at x, y (its top), w x h; chosen: the blue glow around it. */
+/* A cover at x, y (its top), w x h; chosen: the gold glow around it. */
 static void cover_at(Pc5Ui *ui, Pc5Canvas *c, int index, float x, float y, float w, float h, int chosen)
 {
     const Cover *cover = &ui->covers[index];
     if (chosen) {
-        pc5_shadow(c, x - 6, y - 6, w + 12, h + 12, 20, 34, 0xb04d7cffu);
+        pc5_shadow(c, x - 6, y - 6, w + 12, h + 12, 20, 34, 0xb0d99a1cu);
     }
     if (cover->state && cover->picture.levels) {
         pc5_draw_card(c, &cover->picture, x, y + h, w, h, h, 14, chosen ? 256 : 214, 256, chosen ? 70 : 34, 0.2f,
@@ -7809,13 +7813,13 @@ static void cover_at(Pc5Ui *ui, Pc5Canvas *c, int index, float x, float y, float
     } else {
         /* none yet: PC5's own cover with the game's name on it */
         if (ui->art_cover.px) pc5_draw_image(c, &ui->art_cover, x, y, w, h, chosen ? 256 : 220);
-        else pc5_round_rect(c, x, y, w, h, 14, 0xff1c2028u);
+        else pc5_round_rect(c, x, y, w, h, 14, 0xff241f16u);
         const char *name = ui->library.games[index].title;
         int lines = pc5_text_lines(&ui->fonts, PC5_FACE_LABEL, (int)w - 28, name) > 1 ? 2 : 1;
         pc5_text_wrap(c, &ui->fonts, PC5_FACE_LABEL, (int)x + 14, (int)(y + h - 34 - (lines - 1) * 36), (int)w - 28,
                       2, 36, C_TEXT, name, 1);
     }
-    if (chosen) pc5_round_frame(c, x - 6, y - 6, w + 12, h + 12, 20, 4, 0xff7da2ffu);
+    if (chosen) pc5_round_frame(c, x - 6, y - 6, w + 12, h + 12, 20, 4, 0xfff5c04au);
     else pc5_round_frame(c, x, y, w, h, 14, 1, 0x26ffffffu);
     /* a favourite's mark, in its top right corner */
     if (ui->favourite[index]) {
@@ -7824,7 +7828,7 @@ static void cover_at(Pc5Ui *ui, Pc5Canvas *c, int index, float x, float y, float
             pc5_draw_image(c, star, x + w - 10 - star->w, y + 10, star->w, star->h, 256);
         } else {
             float cx = x + w - 22, cy = y + 22;
-            pc5_circle(c, cx, cy, 13, 0xe64d7cffu);
+            pc5_circle(c, cx, cy, 13, 0xe6d99a1cu);
             pc5_ring(c, cx, cy, 13, 1.5f, 0xffffffffu);
             pc5_circle(c, cx, cy, 4.5f, 0xffffffffu);
         }
@@ -7936,12 +7940,12 @@ static void hero(Pc5Ui *ui, Pc5Canvas *c)
     float tx = left_edge(c) + 62, ty = by + 36;
     for (int row = -12; row <= 12; row++) {
         float half = 12 - fabsf((float)row);
-        (pc5_line)(c, rtl_point(c, tx) - 10, ty + row, rtl_point(c, tx) - 10 + 20 * (1 - fabsf((float)row) / 12), ty + row, 1.2f, 0xff111318u);
+        (pc5_line)(c, rtl_point(c, tx) - 10, ty + row, rtl_point(c, tx) - 10 + 20 * (1 - fabsf((float)row) / 12), ty + row, 1.2f, 0xff15130eu);
         (void)half;
     }
-    pc5_text(c, &ui->fonts, PC5_FACE_LABEL, left_edge(c) + 100, by + 46, 0xff111318u, T("Play Game"), 0, 0);
+    pc5_text(c, &ui->fonts, PC5_FACE_LABEL, left_edge(c) + 100, by + 46, 0xff15130eu, T("Play Game"), 0, 0);
     float mx = left_edge(c) + bw + 30 + 36;
-    pc5_round_rect(c, mx - 36, by, 72, 72, 36, 0x66080a10u);
+    pc5_round_rect(c, mx - 36, by, 72, 72, 36, 0x660c0a06u);
     pc5_ring(c, mx, by + 36, 35, 2, 0x99ffffffu);
     for (int d = -1; d <= 1; d++) pc5_circle(c, mx + d * 13, by + 36, 4, C_TEXT);
     /* its settings, in chips */
@@ -7975,7 +7979,7 @@ static void cover_row(Pc5Ui *ui, Pc5Canvas *c)
     }
     float sx = left_edge(c) + ((float)ui->selected - ui->scroll) * step, sy = ROW_TOP + COVER_H - CHOSEN_H;
     /* its light on the floor under it: a soft glow */
-    pc5_shadow(c, sx + 30, ROW_TOP + COVER_H + 24, CHOSEN_W - 60, 2, 1, 46, 0x384d7cffu);
+    pc5_shadow(c, sx + 30, ROW_TOP + COVER_H + 24, CHOSEN_W - 60, 2, 1, 46, 0x38d99a1cu);
     cover_at(ui, c, ui->selected, sx, sy, CHOSEN_W, CHOSEN_H, 1);
     /* where it is: a dot a page of eight */
     int pages = (ui->library.count + 7) / 8, page = ui->selected / 8;
@@ -8037,7 +8041,7 @@ static void library_grid(Pc5Ui *ui, Pc5Canvas *c)
         snprintf(text, sizeof(text), "%s  %d", T(list_names[f]), ui->list_count[f]);
         if (f == l) {
             int w = pc5_text_width(&ui->fonts, PC5_FACE_SMALL, text) + 44;
-            pc5_shadow(c, x, 136, w, 44, 22, 14, 0x704d7cffu);
+            pc5_shadow(c, x, 136, w, 44, 22, 14, 0x70d99a1cu);
             pill(ui, c, x, 136, 44, text, 1);
             x += w + 12;
         } else {
@@ -8079,7 +8083,7 @@ static void library_screen(Pc5Ui *ui, Pc5Canvas *c)
     if (!ui->library.count) {
         /* on a glass panel, so it reads over PC5's picture */
         pc5_shadow(c, 360, 380, 1200, 270, 28, 30, 0x80000000u);
-        pc5_round_rect(c, 360, 380, 1200, 270, 28, 0xcc0b0f1au);
+        pc5_round_rect(c, 360, 380, 1200, 270, 28, 0xcc100d07u);
         pc5_round_frame(c, 360, 380, 1200, 270, 28, 1.5f, 0x40ffffffu);
         pc5_text(c, &ui->fonts, PC5_FACE_TITLE, 960, 470, C_TEXT, T("No games yet"), 0, 1);
         pc5_text(c, &ui->fonts, PC5_FACE_BODY, 960, 540, 0xf0e3e7efu,
@@ -9020,10 +9024,10 @@ static void tick_box(Pc5Canvas *c, float x, float y, int ticked)
 {
     if (ticked) {
         pc5_round_rect(c, x, y, 30, 30, 7, C_ACCENT);
-        pc5_line(c, x + 8, y + 15, x + 13, y + 21, 3.2f, 0xff0b0d10u);
-        pc5_line(c, x + 13, y + 21, x + 23, y + 9, 3.2f, 0xff0b0d10u);
+        pc5_line(c, x + 8, y + 15, x + 13, y + 21, 3.2f, 0xff0f0e0au);
+        pc5_line(c, x + 13, y + 21, x + 23, y + 9, 3.2f, 0xff0f0e0au);
     } else {
-        pc5_round_frame(c, x, y, 30, 30, 7, 2, 0xff4a505cu);
+        pc5_round_frame(c, x, y, 30, 30, 7, 2, 0xff5a523cu);
     }
 }
 
@@ -9054,7 +9058,7 @@ static void queue_row(Pc5Ui *ui, Pc5Canvas *c, int i, float x, float y, float w,
     char line[300], size[32];
     (void)chosen;
     if (q->thumb.levels) pc5_draw_cover(c, &q->thumb, x, y + 54, 64, 96, 96, 6, 256, 256, 0);
-    else pc5_round_rect(c, x, y + 6, 64, 96, 6, 0xff2a2f38u);
+    else pc5_round_rect(c, x, y + 6, 64, 96, 6, 0xff35301fu);
     pc5_text(c, &ui->fonts, PC5_FACE_LABEL, (int)x + 92, (int)y + 44, C_TEXT, q->folder.name, (int)w - 92, 0);
     if (q->folder.problem[0] || q->exe < 0) {
         pc5_text(c, &ui->fonts, PC5_FACE_SMALL, (int)x + 92, (int)y + 82, C_WARN,
@@ -9106,7 +9110,7 @@ static void game_row(Pc5Ui *ui, Pc5Canvas *c, int i, float x, float y, float w, 
         const Pc5Saves *saves = &ui->saves[i - ui->library.count];
         char title[PC5_NAME + 16];
         (void)chosen;
-        pc5_round_frame(c, x, y + 8, 56, 84, 6, 2, 0xff3a404cu);
+        pc5_round_frame(c, x, y + 8, 56, 84, 6, 2, 0xff4a432fu);
         /* TRANSLATORS: a month, short, in the day a game's saves were kept (Kept 3 Oct 2026). */
         static const char *const months[] = { N_("Jan"), N_("Feb"), N_("Mar"), N_("Apr"), N_("May"), N_("Jun"),
                                                N_("Jul"), N_("Aug"), N_("Sep"), N_("Oct"), N_("Nov"), N_("Dec") };
@@ -9134,7 +9138,7 @@ static void game_row(Pc5Ui *ui, Pc5Canvas *c, int i, float x, float y, float w, 
     if (cover->state && cover->picture.levels)
         pc5_draw_cover(c, &cover->picture, x, y + 50, 56, 84, 84, 6, 256, 256, 0);
     else
-        pc5_round_rect(c, x, y + 8, 56, 84, 6, 0xff2a2f38u);
+        pc5_round_rect(c, x, y + 8, 56, 84, 6, 0xff35301fu);
     pc5_text(c, &ui->fonts, PC5_FACE_LABEL, (int)x + 84, (int)y + 44, C_TEXT, game->title, (int)w - 84, 0);
     pc5_text(c, &ui->fonts, PC5_FACE_SMALL, (int)x + 84, (int)y + 78, C_DIM, game->detail, (int)w - 84, 0);
 }
@@ -9152,7 +9156,7 @@ static void review_screen(Pc5Ui *ui, Pc5Canvas *c)
     panel(c, x, y, w, h);
     pc5_shadow(c, cx, cy, cw, ch, 14, 50, pc5_mix(ui->review_tint, 0xff000000u, 60) | 0xa0000000u);
     if (ui->review.levels) pc5_draw_cover(c, &ui->review, cx, cy + ch / 2, cw, ch, ch, 14, 256, 256, 0);
-    else pc5_round_rect(c, cx, cy, cw, ch, 14, 0xff1d222bu);
+    else pc5_round_rect(c, cx, cy, cw, ch, 14, 0xff27231au);
     if (ui->fetching) {
         pc5_round_rect(c, cx, cy, cw, ch, 14, 0xa0000000u);
         spinner(c, cx + cw / 2, cy + ch / 2, 34, ui->now, C_TEXT);
@@ -9321,9 +9325,9 @@ static void button_row(Pc5Ui *ui, Pc5Canvas *c, float x, float y, const char *co
             uint32_t fill = i == danger ? C_RED : 0xffeef0f4u;
             pc5_round_rect(c, bx, y, bw, bh, 33, fill);
             pc5_text(c, &ui->fonts, PC5_FACE_LABEL, (int)(bx + bw / 2), (int)y + 43,
-                     i == danger ? C_TEXT : 0xff111318u, labels[i], (int)bw - 40, 1);
+                     i == danger ? C_TEXT : 0xff15130eu, labels[i], (int)bw - 40, 1);
         } else {
-            pc5_round_frame(c, bx, y, bw, bh, 33, 2, 0xff3a404cu);
+            pc5_round_frame(c, bx, y, bw, bh, 33, 2, 0xff4a432fu);
             pc5_text(c, &ui->fonts, PC5_FACE_LABEL, (int)(bx + bw / 2), (int)y + 43, C_DIM, labels[i], (int)bw - 40, 1);
         }
     }
@@ -9401,11 +9405,11 @@ static void message_dialog(Pc5Ui *ui, Pc5Canvas *c)
     panel(c, x, y, w, h);
     pc5_circle(c, x + 92, y + 98, 22, ui->message_good ? 0xff3fb27fu : C_WARN);
     if (ui->message_good) {
-        pc5_line(c, x + 81, y + 99, x + 89, y + 107, 4, 0xff0b0d10u);
-        pc5_line(c, x + 89, y + 107, x + 104, y + 89, 4, 0xff0b0d10u);
+        pc5_line(c, x + 81, y + 99, x + 89, y + 107, 4, 0xff0f0e0au);
+        pc5_line(c, x + 89, y + 107, x + 104, y + 89, 4, 0xff0f0e0au);
     } else {
-        pc5_line(c, x + 92, y + 86, x + 92, y + 101, 4, 0xff0b0d10u);
-        pc5_circle(c, x + 92, y + 110, 2.6f, 0xff0b0d10u);
+        pc5_line(c, x + 92, y + 86, x + 92, y + 101, 4, 0xff0f0e0au);
+        pc5_circle(c, x + 92, y + 110, 2.6f, 0xff0f0e0au);
     }
     pc5_text_wrap(c, &ui->fonts, PC5_FACE_HEAD, (int)x + 140, (int)y + 112, (int)w - 204, title_lines, 50, C_TEXT,
                   ui->message_title, 0);
@@ -9543,8 +9547,8 @@ static void upgrade_screen(Pc5Ui *ui, Pc5Canvas *c)
     panel(c, x, y, w, h);
     if (step == PC5_UPGRADE_DONE) {
         pc5_circle(c, x + 92, y + 108, 22, 0xff3fb27fu);
-        pc5_line(c, x + 81, y + 109, x + 89, y + 117, 4, 0xff0b0d10u);
-        pc5_line(c, x + 89, y + 117, x + 104, y + 99, 4, 0xff0b0d10u);
+        pc5_line(c, x + 81, y + 109, x + 89, y + 117, 4, 0xff0f0e0au);
+        pc5_line(c, x + 89, y + 117, x + 104, y + 99, 4, 0xff0f0e0au);
         pc5_tf(title, sizeof(title), "PC5 %s is installed", u->version);
         pc5_text(c, &ui->fonts, PC5_FACE_HEAD, (int)x + 140, (int)y + 122, C_TEXT, title, (int)w - 204, 0);
         pc5_text_wrap(c, &ui->fonts, PC5_FACE_BODY, (int)x + 140, (int)y + 200, (int)w - 204, 5, 42, C_DIM,
@@ -9606,7 +9610,7 @@ static void upgrade_screen(Pc5Ui *ui, Pc5Canvas *c)
 
 static void start_screen(Pc5Ui *ui, Pc5Canvas *c, const char *line, int can_skip)
 {
-    pc5_clear(c, 0xff07080au);
+    pc5_clear(c, 0xff090805u);
     int w = pc5_text_width(&ui->fonts, PC5_FACE_TITLE, "PC5");
     int x = 960 - w / 2;
     (void)rtl_wordmark(c, &ui->fonts, PC5_FACE_TITLE, x, 500, C_TEXT, C_ACCENT);
@@ -9639,7 +9643,7 @@ static void picture_screen(Pc5Ui *ui, Pc5Canvas *c)
         pc5_draw_image(c, &ui->pick_image, px, py, pw, ph, 255);
     } else {
         /* PC5's own backdrop, when the backdrop made from the cover can't be shown */
-        pc5_round_rect(c, px, py, pw, ph, 14, 0xff0d0f14u);
+        pc5_round_rect(c, px, py, pw, ph, 14, 0xff110f0bu);
         pc5_round_frame(c, px, py, pw, ph, 14, 1.5f, C_EDGE);
     }
     if (ui->pick_fetching) {
@@ -9992,54 +9996,52 @@ static void files_draw(Pc5Ui *ui, Pc5Canvas *c)
     }
 }
 
-/* As PC5 opens: its logo comes up out of the dark with a light passing over it and a line of
- * light under it, then the screen under it fades in (BOOT_SHOW_MS, above). */
+/* How far a fade from `from` to `to` ms is at t, 0 to 256, slow at both ends. */
+static int boot_fade(uint64_t t, int from, int to)
+{
+    float p = t <= (uint64_t)from ? 0 : t >= (uint64_t)to ? 1 : (float)(t - (uint64_t)from) / (float)(to - from);
+    return (int)(256 * p * p * (3 - 2 * p));
+}
+
+/* As PC5 opens: its sign in a dark room. The chevron over the logo lights, then the logo, and
+ * the screen under it fades in (BOOT_SHOW_MS, above). */
 static void boot_overlay(Pc5Ui *ui, Pc5Canvas *c)
 {
     if (!ui->config.boot) return;
     if (!ui->boot_at) ui->boot_at = ui->now ? ui->now : 1;
     uint64_t t = ui->now - ui->boot_at;
-    if (t >= BOOT_SHOW_MS + BOOT_FADE_MS) return;
-    int cover = t < BOOT_SHOW_MS ? 256 : (int)(256 * (BOOT_SHOW_MS + BOOT_FADE_MS - t) / BOOT_FADE_MS);
-    veil(c, (uint32_t)(cover > 255 ? 255 : cover) << 24 | 0x05060au);
-    if (ui->art_boot.px) {
-        /* PC5's own boot picture (its logo in it): faded in while it draws back a little, and
-         * a light passing over the logo */
-        float in = t < 900 ? (float)t / 900 : 1, wide = (float)(W + 2 * c->side) / W,
-              z = wide * (1.05f - 0.05f * in * (2 - in));
-        pc5_draw_image(c, &ui->art_boot, (W - W * z) / 2, (H - H * z) / 2, W * z, H * z,
-                       cover * (t < 600 ? (int)t : 600) / 600);
-        if (t > 450 && t < 1450 && ui->art_sweep.px) {
-            float p = (float)(t - 450) / 1000, sx = 960 + (800 * p - 400) * wide;
-            pc5_draw_image(c, &ui->art_sweep, sx - 260 * wide, 540 - 160 * wide, 520 * wide, 260 * wide, (int)(cover * sinf(3.14159f * p)));
-        }
-        ui->dirty = 1;
+    if (t >= BOOT_SHOW_MS + BOOT_FADE_MS) {
+        /* Shown once: the memory its pictures take (25 MB) goes back. */
+        pc5_image_free(&ui->art_boot);
+        pc5_image_free(&ui->art_boot_chevron);
+        pc5_image_free(&ui->art_boot_off);
         return;
     }
-    float in = t < 700 ? (float)t / 700 : 1, scale = 0.94f + 0.06f * in * (2 - in);
-    int alpha = (int)(256 * in) * cover / 256;
-    float lh = 120 * scale, lw = ui->art_logo.px ? (float)ui->art_logo.w * lh / (float)ui->art_logo.h : 0, x = (W - lw) / 2, y = 470 - lh / 2;
-    /* the glow behind it, breathing once */
-    float glow = in * (0.6f + 0.4f * sinf((float)t / 600.0f));
-    pc5_shadow(c, x + lw * 0.1f, y + lh * 0.2f, lw * 0.8f, lh * 0.6f, 40, 120, (uint32_t)(glow * 110 * cover / 256) << 24 | 0x4d7cffu);
+    int cover = t < BOOT_SHOW_MS ? 256 : (int)(256 * (BOOT_SHOW_MS + BOOT_FADE_MS - t) / BOOT_FADE_MS);
+    int chevron = boot_fade(t, 130, 400), logo = boot_fade(t, 520, 950);
+    veil(c, (uint32_t)(cover > 255 ? 255 : cover) << 24 | 0x080704u);
+    ui->dirty = 1;
+    if (ui->art_boot.px) {
+        /* The same picture with its lights off, the chevron lit, and both lit: each over the
+         * one before it, which isn't drawn once it is covered. */
+        const Pc5Image *lit[] = { &ui->art_boot_off, &ui->art_boot_chevron, &ui->art_boot };
+        const int alpha[] = { lit[0]->px ? 256 : 0, lit[1]->px ? chevron : 0, logo };
+        float z = (float)(W + 2 * c->side) / W;
+        for (int i = 0; i < 3; i++)
+            if (alpha[i] && (i == 2 || (alpha[i + 1] < 256 && alpha[2] < 256)))
+                pc5_draw_image(c, lit[i], (W - W * z) / 2, (H - H * z) / 2, W * z, H * z, alpha[i] * cover / 256);
+        return;
+    }
+    /* Without the pictures: the logo alone, a glow behind it and a line of light under it. */
+    float lh = 120, lw = ui->art_logo.px ? (float)ui->art_logo.w * lh / (float)ui->art_logo.h : 0, x = (W - lw) / 2, y = 470 - lh / 2;
+    int alpha = logo * cover / 256;
+    pc5_shadow(c, x + lw * 0.1f, y + lh * 0.2f, lw * 0.8f, lh * 0.6f, 40, 120, (uint32_t)(alpha * 100 / 256) << 24 | (C_GOLD & 0xffffffu));
     if (ui->art_logo.px) pc5_draw_image(c, &ui->art_logo, x, y, lw, lh, alpha);
     else {
         int w = pc5_text_width(&ui->fonts, PC5_FACE_HERO, "PC5");
         pc5_text(c, &ui->fonts, PC5_FACE_HERO, 960 - w / 2, 505, (uint32_t)(alpha > 255 ? 255 : alpha) << 24 | 0xffffffu, "PC5", 0, 0);
     }
-    /* a light passing over it */
-    if (t > 350 && t < 1350 && lw > 0) {
-        float p = (float)(t - 350) / 1000, sx = x - 80 + (lw + 160) * p;
-        if (ui->art_sweep.px) pc5_draw_image(c, &ui->art_sweep, sx - lh, y - lh / 2, 2 * lh, 2 * lh, cover);
-        else pc5_shadow(c, sx - 10, y, 20, lh, 10, 40, (uint32_t)(90 * cover / 256) << 24 | 0xffffffu);
-    }
-    /* the line of light under it, opening from the middle */
-    if (t > 250) {
-        float p = t > 1150 ? 1 : (float)(t - 250) / 900, half = 330 * p * (2 - p);
-        pc5_shadow(c, 960 - half, y + lh + 34, 2 * half, 3, 1.5f, 16, (uint32_t)(150 * cover / 256) << 24 | 0x4d7cffu);
-        pc5_round_rect(c, 960 - half, y + lh + 34, 2 * half, 3, 1.5f, (uint32_t)(230 * cover / 256) << 24 | 0xcfe0ffu);
-    }
-    ui->dirty = 1;
+    pc5_round_rect(c, 630, y + lh + 34, 660, 3, 1.5f, (uint32_t)(chevron * cover / 256 * 230 / 256) << 24 | 0xffe9b8u);
 }
 
 void pc5_ui_draw(Pc5Ui *ui, Pc5Canvas *c)
@@ -10477,7 +10479,7 @@ int pc5_make_card(const Pc5Fonts *fonts, const char *title, const Pc5Image *icon
     if (tint) *tint = base;
     for (int y = 0; y < ch; y++) {
         float t = (float)y / (ch - 1);
-        uint32_t color = pc5_mix(pc5_mix(base, 0xffffffffu, 30), 0xff07080au, (int)(70 + t * 170));
+        uint32_t color = pc5_mix(pc5_mix(base, 0xffffffffu, 30), 0xff090805u, (int)(70 + t * 170));
         for (int x = 0; x < cw; x++) card->px[(size_t)y * cw + (size_t)x] = color;
     }
     /* A soft light behind the picture. */

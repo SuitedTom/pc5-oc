@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PC5: what shows while a game starts, until its first picture: a gaming PC
- * glowing blue (art/loading.jpg, built in) or the player's own picture
+/* PC5: what shows while a game starts, until its first picture: a
+ * soldier's dog tags (art/loading.jpg, built in) or the player's own picture
  * (pc5_loading_own), and in its bottom right corner "LAUNCHING GAME" and a
  * circle spinning, no game's name. It doesn't say how far the start is: it spins until the game
  * shows. Drawn on the CPU into a 1280x720 B,G,R,X frame (the title shows it

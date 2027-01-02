@@ -534,6 +534,16 @@ void pc5_draw_image(Pc5Canvas *c, const Pc5Image *image, float x, float y, float
     if (y0 < 0) y0 = 0;
     if (x1 > end_column(c)) x1 = end_column(c);
     if (y1 > c->h) y1 = c->h;
+    /* At its own size, on whole pixels: each of its pixels is one of the screen's, as sample()
+     * would find. A whole screen's picture (as PC5 opens) takes a fifth of the time. */
+    if (us == 1.0f && vs == 1.0f && x == floorf(x) && y == floorf(y)) {
+        for (int py = y0; py < y1; py++) {
+            const uint32_t *from = image->px + (ptrdiff_t)(py - (int)y) * image->w - (int)x;
+            uint32_t *to = c->px + (ptrdiff_t)py * c->stride;
+            for (int px = x0; px < x1; px++) blend(&to[px], from[px], alpha);
+        }
+        return;
+    }
     for (int py = y0; py < y1; py++) {
         int32_t v = (int32_t)((py + 0.5f - y) * vs * 65536.0f) - 32768;
         for (int px = x0; px < x1; px++) {

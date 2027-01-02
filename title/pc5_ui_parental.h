@@ -283,7 +283,7 @@ static void parental_row(Pc5Ui *ui, Pc5Canvas *c, int i, float x, float y, float
     if (cover->state && cover->picture.levels)
         pc5_draw_cover(c, &cover->picture, x, y + 50, 56, 84, 84, 6, 256, 256, 0);
     else
-        pc5_round_rect(c, x, y + 8, 56, 84, 6, 0xff2a2f38u);
+        pc5_round_rect(c, x, y + 8, 56, 84, 6, 0xff35301fu);
     pc5_text(c, &ui->fonts, PC5_FACE_LABEL, (int)x + 84, (int)y + 44, C_TEXT, game->title, (int)w - 84 - 60, 0);
     pc5_text(c, &ui->fonts, PC5_FACE_SMALL, (int)x + 84, (int)y + 78, locked ? C_WARN : C_DIM,
              locked ? T("Locked: the PIN is asked to play it") : T("Not locked"), (int)w - 84 - 60, 0);
@@ -370,7 +370,7 @@ static void pin_draw(Pc5Ui *ui, Pc5Canvas *c)
         if (chosen) pc5_round_rect(c, px, py, kw, kh, 20, 0xffeef0f4u);
         else pc5_round_rect(c, px, py, kw, kh, 20, C_ROW);
         pc5_text(c, &ui->fonts, digit ? PC5_FACE_HEAD : PC5_FACE_LABEL, (int)(px + kw / 2), (int)py + (digit ? 52 : 48),
-                 chosen ? 0xff111318u : digit && wait ? C_FAINT : C_TEXT, label, (int)kw - 24, 1);
+                 chosen ? 0xff15130eu : digit && wait ? C_FAINT : C_TEXT, label, (int)kw - 24, 1);
     }
     Hint list[] = { { accept_glyph(ui), T("Enter") }, { G_SQUARE, T("Delete") }, { back_glyph(ui), T("Cancel") } };
     hints(ui, c, (int)x + 64, (int)(y + h - 44), list, 3);

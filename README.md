@@ -41,7 +41,7 @@ leave a game.
 ## Logs
 
 - **On the PS5:** game menu > **Get log**, then scan the QR code with your phone.
-- **On a phone or PC:** open `http://<PS5 IP>:8125` > **Game logs** > **Download**.
+- **On a phone or PC:** open `http://<PS5 IP>:8125` > **Logs**, then the arrow beside the game.
 
 A game's log appears once you have closed it and PC5 is open again. Logs are kept for seven days.
 

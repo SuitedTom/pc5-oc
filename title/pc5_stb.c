@@ -28,8 +28,9 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "third_party/stb_image.h"
 
-/* stb_image_write (public domain, third_party/stb_image_write.h): PNG only, to
- * memory, with PC5's allocator, for the home screen tiles' pictures. */
+/* stb_image_write (public domain, third_party/stb_image_write.h): to memory, with
+ * PC5's allocator: a PNG for the home screen tiles' pictures, a JPEG for a cover on
+ * PC5's web pages. */
 #define STBI_WRITE_NO_STDIO
 #define STBIW_MALLOC(size) pc5_alloc(size)
 #define STBIW_REALLOC(block, size) pc5_realloc(block, size)

@@ -6,7 +6,7 @@ Your installed games are on PC5's **Home** tab, a row of covers under the chosen
 ## Home
 
 ![PC5's Home tab](images/library-background.png)
-*Home. Behind it, the chosen game's background (see [Backgrounds](Covers#backgrounds)); over it, its genres, its logo or name, a line about it, **Play Game**, **•••** for its menu, and its settings: what it draws with, 32-bit or 64-bit, its resolution and its controller. The chosen cover is lit in blue.*
+*Home. Behind it, the chosen game's background (see [Backgrounds](Covers#backgrounds)); over it, its genres, its logo or name, a line about it, **Play Game**, **•••** for its menu, and its settings: what it draws with, 32-bit or 64-bit, its resolution and its controller. The chosen cover is lit up.*
 
 A game without a background of its own shows PC5's picture instead, and a game without a cover shows PC5's cover with its name on it.
 

@@ -3,6 +3,7 @@
  * thread of its own, which reads its request, answers it and closes. */
 #include "pc5_web.h"
 #include "pc5_i18n.h"
+#include "pc5_image.h"
 
 #include "pc5_library.h"
 #include "pc5_logs.h"
@@ -28,6 +29,7 @@ enum {
     WAIT_MS = 500,                  /* connections are waited for this long at a time, the stop looked at between */
     REQUEST_MS = 20000,             /* a request's head must come within this */
     BODY_MS = 60000,                /* and its body send something this often; an answer the same */
+    PLACE_MS = 3000,                /* a connection more than PC5_WEB_SESSIONS waits this long for one of them to end */
     HEAD = 16 * 1024,
     BUFFER = 256 * 1024,
     GATHER_ROOM = 32 * 1024,        /* an upload's body is gathered until less than this is left of the buffer */
@@ -767,6 +769,29 @@ static void game_files(Conn *c, const Pc5Game *game, const char *rest)
 
 /* /api/games/<id>/<what>: log (GET), launch, env or debug (GET, PUT), steam_appid (PUT: the
  * game's Steam app id by hand, digits, or nothing to read the folder again), files (above). */
+/* A game's cover for a page's tiles, as a small JPEG in out: the one PC5 keeps and shows
+ * (pc5/cover.bin), which the player chose or PC5 found. -1 when it keeps none: the page shows
+ * the title's first letter. One at a time, since a cover takes 3 MB while it is made smaller and
+ * a page asks for a whole library's at once. */
+static int game_cover(const Pc5Game *game, Pc5Buf *out)
+{
+    enum { WIDTH = PC5_COVER_WIDTH * 2 / 3, HEIGHT = PC5_COVER_HEIGHT * 2 / 3, QUALITY = 84 };
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    char path[PC5_PATH];
+    Pc5Image cover = { 0 }, small = { 0 };
+
+    if (!game->prefix[0] || !strcmp(game->prefix, "default") ||
+        pc5_format(path, sizeof(path), "%s/prefixes/%s/pc5/cover.bin", web.root, game->prefix))
+        return -1;
+    pthread_mutex_lock(&one);
+    int failed = pc5_cover_load(path, &cover, NULL) || pc5_image_resize(&cover, WIDTH, HEIGHT, &small) ||
+                 pc5_image_jpeg(&small, QUALITY, out);
+    pc5_image_free(&cover);
+    pc5_image_free(&small);
+    pthread_mutex_unlock(&one);
+    return failed ? -1 : 0;
+}
+
 static void api_game(Conn *c, const char *rest)
 {
     char id[PC5_ID], path[PC5_PATH];
@@ -796,6 +821,14 @@ static void api_game(Conn *c, const char *rest)
         if (strcmp(c->method, "GET")) respond_text(c, 405, "GET only");
         else if (pc5_logs_newest(web.root, id, path, sizeof(path))) respond_text(c, 404, "No log kept for this game");
         else send_file(c, path, strrchr(path, '/') + 1);
+        return;
+    }
+    if (!strcmp(what, "cover")) {
+        Pc5Buf cover = { 0 };
+        if (strcmp(c->method, "GET")) respond_text(c, 405, "GET only");
+        else if (game_cover(&game, &cover)) respond_text(c, 404, "No cover kept for this game");
+        else respond(c, 200, "image/jpeg", cover.data, cover.len);
+        pc5_buf_free(&cover);
         return;
     }
     if (!strcmp(what, "steam_appid")) {
@@ -1103,10 +1136,17 @@ static void *listen_thread(void *arg)
     while (!stopping()) {
         int client = web.ops.accept(web.listener, WAIT_MS);
         if (client < 0) continue;
-        pthread_mutex_lock(&web.lock);
-        int full = web.connections >= PC5_WEB_SESSIONS;
-        if (!full) web.connections++;
-        pthread_mutex_unlock(&web.lock);
+        /* A page asks for its games' covers six at a time, each soon sent: opened on a phone and a
+         * PC at once, what is over the limit waits for its turn rather than being refused. */
+        int full;
+        for (int waited = 0;; waited += 5) {
+            pthread_mutex_lock(&web.lock);
+            full = web.connections >= PC5_WEB_SESSIONS;
+            if (!full) web.connections++;
+            pthread_mutex_unlock(&web.lock);
+            if (!full || waited >= PLACE_MS || stopping()) break;
+            usleep(5 * 1000);
+        }
         Conn *c = full ? NULL : pc5_alloc(sizeof(*c));
         if (c) c->buffer = pc5_alloc(BUFFER);
         if (!c || !c->buffer) {

@@ -15,6 +15,8 @@ extern void stbi_image_free(void *retval_from_stbi_load);
 /* stb_image_write's (pc5_stb.c). */
 extern int stbi_write_png_to_func(void (*func)(void *context, void *data, int size), void *context, int w, int h,
                                   int comp, const void *data, int stride_in_bytes);
+extern int stbi_write_jpg_to_func(void (*func)(void *context, void *data, int size), void *context, int w, int h,
+                                  int comp, const void *data, int quality);
 
 int pc5_image_decode(const void *bytes, size_t size, Pc5Image *out)
 {
@@ -39,22 +41,23 @@ int pc5_image_decode(const void *bytes, size_t size, Pc5Image *out)
     return 0;
 }
 
-/* ---- PNG writing ---------------------------------------------------------------- */
+/* ---- PNG and JPEG writing ------------------------------------------------------- */
 
-typedef struct PngSink {
+typedef struct Sink {
     Pc5Buf *out;
     int failed;
-} PngSink;
+} Sink;
 
-static void png_put(void *context, void *data, int size)
+static void sink_put(void *context, void *data, int size)
 {
-    PngSink *sink = context;
+    Sink *sink = context;
     if (!sink->failed && pc5_buf_put(sink->out, data, (size_t)size)) sink->failed = 1;
 }
 
-int pc5_image_png(const Pc5Image *image, Pc5Buf *out)
+/* The file in out: a JPEG of this quality, or a PNG when it is 0. */
+static int image_write(const Pc5Image *image, int quality, Pc5Buf *out)
 {
-    PngSink sink = { out, 0 };
+    Sink sink = { out, 0 };
     unsigned char *rgb;
     size_t n;
 
@@ -67,9 +70,17 @@ int pc5_image_png(const Pc5Image *image, Pc5Buf *out)
         rgb[3 * i + 2] = (unsigned char)image->px[i];
     }
     out->len = 0;
-    int written = stbi_write_png_to_func(png_put, &sink, image->w, image->h, 3, rgb, image->w * 3);
+    int written = quality ? stbi_write_jpg_to_func(sink_put, &sink, image->w, image->h, 3, rgb, quality)
+                          : stbi_write_png_to_func(sink_put, &sink, image->w, image->h, 3, rgb, image->w * 3);
     pc5_free(rgb);
     return written && !sink.failed ? 0 : -1;
+}
+
+int pc5_image_png(const Pc5Image *image, Pc5Buf *out) { return image_write(image, 0, out); }
+
+int pc5_image_jpeg(const Pc5Image *image, int quality, Pc5Buf *out)
+{
+    return image_write(image, quality < 1 ? 1 : quality, out);
 }
 
 /* ---- resizing ------------------------------------------------------------------- */
@@ -261,7 +272,7 @@ uint32_t pc5_image_tint(const Pc5Image *image)
     Pc5Image small;
     double r = 0, g = 0, b = 0, total = 0, h, s, l, mx, mn;
 
-    if (pc5_image_resize(image, 24, 36, &small)) return 0xff2a3442u;
+    if (pc5_image_resize(image, 24, 36, &small)) return 0xff3b3520u;
     for (int i = 0; i < 24 * 36; i++) {
         uint32_t c = small.px[i];
         double R = ((c >> 16) & 255) / 255.0, G = ((c >> 8) & 255) / 255.0, B = (c & 255) / 255.0;

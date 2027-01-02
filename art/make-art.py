@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Makes PC5's tile icon and its Home-screen background from the pictures beside this script.
+"""Makes PC5 Private's tile icon and its Home-screen pictures from the ones beside this script.
 
-    art/make-art.py [OUT_DIR] [--background-4k FILE.ppm]        (default: art/)
+    art/make-art.py [OUT_DIR] [--background-4k FILE.ppm] [--launch-4k FILE.ppm]   (default: art/)
 
-icon0.png  512x512    from icon-source.png: a gaming PC tower lit in blue (no lettering:
-                      Home shows the app's name under it)
-pic0.png   1920x1080  from background-source.png: a PS5 and a PC at night, a game's world
-                      between them
+icon0.png  512x512    from icon-source.png: an army helmet in a dark room, lit from behind, with
+                      the one chevron of a Private painted on it
+pic0.png   1920x1080  from background-source.png: the helmet on the right, clear of the app's
+                      name and Play, which Home shows on the left
 
---background-4k writes the background at 3840x2160 as a PPM besides, which tools/make-dds.c
-makes the home screen's sce_sys/pic0.dds and pic1.dds from (the shell shows a DDS, BC7 at 4K,
-while PC5's tile is chosen and while it starts).
+--background-4k and --launch-4k write the background, and launch-source.png (the helmet near the
+middle), at 3840x2160 as PPMs besides. tools/make-dds.c makes the home screen's
+sce_sys/pic0.dds and pic1.dds from them (the shell shows a DDS, BC7 at 4K: pic0 while PC5's tile
+is chosen, pic1 while it starts).
 
-Each picture is scaled to cover its size and cut to the middle (the background's sides lose a
-pixel at most). The output depends only on the two pictures, this script and Pillow.
+Each picture is scaled to cover its size and cut to the middle. The output depends only on the
+pictures, this script and Pillow.
 """
 import sys
 from pathlib import Path
@@ -37,19 +38,20 @@ def cover(source: Path, width: int, height: int) -> Image.Image:
 
 def main() -> int:
     args = sys.argv[1:]
-    four_k = None
-    if "--background-4k" in args:
-        at = args.index("--background-4k")
-        four_k = Path(args[at + 1])
-        del args[at:at + 2]
+    four_k = {}   # a picture beside this script -> its file at 4K
+    for option, source in (("--background-4k", "background-source.png"), ("--launch-4k", "launch-source.png")):
+        if option in args:
+            at = args.index(option)
+            four_k[source] = Path(args[at + 1])
+            del args[at:at + 2]
     out = Path(args[0]) if args else HERE
     out.mkdir(parents=True, exist_ok=True)
     cover(HERE / "icon-source.png", 512, 512).save(out / "icon0.png", optimize=True)
     cover(HERE / "background-source.png", 1920, 1080).save(out / "pic0.png", optimize=True)
     print(f"make-art: {out / 'icon0.png'} and {out / 'pic0.png'}")
-    if four_k:
-        cover(HERE / "background-source.png", 3840, 2160).save(four_k, format="PPM")
-        print(f"make-art: {four_k}")
+    for source, made in four_k.items():
+        cover(HERE / source, 3840, 2160).save(made, format="PPM")
+        print(f"make-art: {made}")
     return 0
 
 

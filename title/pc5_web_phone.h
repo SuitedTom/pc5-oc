@@ -112,24 +112,19 @@ static void phone_answer(Conn *c, const char *rest)
     pc5_copy(game, sizeof(game), phone.game);
     pthread_mutex_unlock(&web.lock);
     if (!rest[32] && !strcmp(c->method, "GET")) {
-        static const char *const kinds[] = { "Cover", "Background image", "Tile picture", "Library music", "Background video",
-                                             "Library appearance", "Loading screen" };
         Pc5Buf b = { 0 }, title = { 0 };
         /* Names are emitted as JSON and assigned with textContent, never HTML. */
         json_string(&title, game); pc5_buf_terminate(&title);
-        pc5_buf_puts(&b, "<!doctype html><html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>PC5 phone upload</title><style>:root{color-scheme:dark}body{font:18px system-ui;background:#101b30;color:#edf4ff;max-width:600px;margin:40px auto;padding:20px}button,input{font:inherit;margin:15px 0;max-width:100%;padding:10px;border:1px solid #48698c;border-radius:10px;background:#102139;color:inherit}button{background:#185f91}button:disabled{opacity:.5}progress{width:100%}</style><h1>PC5</h1><h2 id=game></h2><p>");
-        pc5_buf_puts(&b, kinds[kind]);
-        pc5_buf_puts(&b, "</p><p>");
-        pc5_buf_puts(&b, kind == PC5_PHONE_MUSIC ? "MP3 or PCM16 WAV, up to 512 MiB." : kind == PC5_PHONE_VIDEO ? "H.264 MP4/MOV, up to 1080p, 60 fps and 1 GiB. Audio is ignored. HEVC is not supported." : "JPEG or PNG, up to 20 MiB. HEIC is not supported.");
-        pc5_buf_puts(&b, "</p><p>Keep PC5's QR screen open. Choose one file. Your current selection stays until validation succeeds.</p><input id=file type=file accept='");
-        pc5_buf_puts(&b, kind == PC5_PHONE_MUSIC ? ".mp3,.wav" : kind == PC5_PHONE_VIDEO ? ".mp4,.mov" : ".jpg,.jpeg,.png");
-        pc5_buf_puts(&b, "'><br><button id=send>Send to this game</button><button id=cancel disabled>Cancel</button><progress id=progress max=100 value=0></progress><p id=status></p><script>document.getElementById('game').textContent=");
-        /* Escape '<' in JSON to prevent a crafted game title closing script. */
-        for (size_t i = 0; i < title.len; ++i) {
-            if (title.data[i] == '<') pc5_buf_puts(&b, "\\u003c");
-            else pc5_buf_put(&b, title.data + i, 1);
+        for (int i = 0; pc5_web_send_page[i]; ++i) {
+            if (strcmp(pc5_web_send_page[i], "const PAGE = null;\n")) { pc5_buf_puts(&b, pc5_web_send_page[i]); continue; }
+            pc5_buf_puts(&b, "const PAGE = { game: ");
+            /* Escape '<' in JSON to prevent a crafted game title closing script. */
+            for (size_t k = 0; k < title.len; ++k) {
+                if (title.data[k] == '<') pc5_buf_puts(&b, "\\u003c");
+                else pc5_buf_put(&b, title.data + k, 1);
+            }
+            pc5_buf_printf(&b, ", kind: %d };\n", kind);
         }
-        pc5_buf_puts(&b, ";let xhr;const f=document.getElementById('file'),s=document.getElementById('status'),b=document.getElementById('send'),c=document.getElementById('cancel');b.onclick=()=>{const v=f.files[0];if(!v)return;s.textContent=t('Uploading…');b.disabled=true;c.disabled=false;xhr=new XMLHttpRequest();xhr.open('PUT',location.pathname+'/upload'+v.name.slice(v.name.lastIndexOf('.')));xhr.upload.onprogress=e=>{if(e.lengthComputable)document.getElementById('progress').value=e.loaded/e.total*100};const done=t=>{s.textContent=t;b.disabled=false;c.disabled=true};xhr.onload=()=>{done(xhr.status===201?t('Received. PC5 is validating/importing. Check the TV for the final result.'):xhr.responseText);if(xhr.status===201)b.disabled=true};xhr.onerror=()=>done(t('Connection failed. Check the network and QR screen.'));xhr.onabort=()=>done(t('Cancelled. Your previous selection was kept.'));xhr.send(v)};c.onclick=()=>xhr&&xhr.abort();</script></html>");
         if (b.data) phone_respond_page(c, (const char *)b.data, b.len);
         else phone_reply(c, 500, "Out of memory");
         pc5_buf_free(&title); pc5_buf_free(&b);

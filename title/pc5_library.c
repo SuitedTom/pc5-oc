@@ -1556,13 +1556,24 @@ static int count_leftovers(const char *root)
 
 static int reset_pending(const char *root, const char *prefix);
 
+/* The games' profiles, by prospero-win's loader. It reads each into a buffer all its calls share,
+ * so one call at a time: the web page's threads load the library (for each cover they send)
+ * while the screens do, and a game whose profile another call wrote over was missing. */
+static void load_profiles(PwWineLibrary *loaded, const char *root)
+{
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&one);
+    pw_wine_library_load(loaded, root);
+    pthread_mutex_unlock(&one);
+}
+
 int pc5_library_load(const char *root, Pc5Library *library)
 {
     PwWineLibrary *loaded = pc5_alloc(sizeof(*loaded));
 
     memset(library, 0, sizeof(*library));
     if (!loaded) return -1;
-    pw_wine_library_load(loaded, root);
+    load_profiles(loaded, root);
     for (uint32_t i = 0; i < loaded->count && library->count < PC5_MAX_GAMES; i++) {
         const PwWineLibraryEntry *entry = &loaded->entries[i];
         Pc5Game *game = &library->games[library->count++];
@@ -1650,7 +1661,7 @@ int pc5_new_id(const char *root, const char *name, char *id, size_t size)
     base[n] = 0;
     if (!n) snprintf(base, sizeof(base), "game");
     if (!loaded) return -1;
-    pw_wine_library_load(loaded, root);
+    load_profiles(loaded, root);
     for (int k = 1; k < 1000 && status; k++) {
         int taken = 0;
         if (k == 1) pc5_copy(candidate, sizeof(candidate), base);

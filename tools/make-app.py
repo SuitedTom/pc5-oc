@@ -288,24 +288,26 @@ Built from <https://github.com/bornaradusin/PC5> at commit {repo_commit}:
   folder when RAGEPluginHook.exe is there. Its `libmono-2.0-x86_64.dll` is Wine Mono's runtime
   built with that repository's `patches/wine-mono`, for that game only.
 - `pc5/fonts.bin`: Inter 4.1 (<https://github.com/rsms/inter>, SIL Open Font License 1.1)
-  drawn into an atlas by `tools/make-font.py`.
+  drawn into an atlas by `tools/make-font.py`. The pages PC5 serves to a browser, in the
+  eboot, carry the Latin letters of two of its fonts.
 - `pc5/ca-certificates.crt`: Mozilla's root certificates as Debian's ca-certificates
   {ca_version} ships them (MPL 2.0), which PC5 trusts for the covers' HTTPS along with the
   console's own; they are fetched over TLS with Mbed TLS 3.6.7
   (<https://github.com/Mbed-TLS/mbedtls>, Apache 2.0), built into the eboot. The same
   bundle is in `win/wine/share/wine/ca-certificates.crt`, where Wine's crypt32 reads the
   roots a game's own HTTPS trusts.
-- PC5 decodes covers with stb_image 2.30 and writes the home screen tiles' pictures with
-  stb_image_write 1.16 (<https://github.com/nothings/stb>, public domain or MIT), built
-  into the eboot.
+- PC5 decodes covers with stb_image 2.30, and writes the home screen tiles' pictures and the
+  covers on its web pages with stb_image_write 1.16 (<https://github.com/nothings/stb>,
+  public domain or MIT), built into the eboot.
 - Report on GitHub's QR codes are made with Project Nayuki's QR Code generator
   (<https://github.com/nayuki/QR-Code-generator>, MIT), built into the eboot.
 - `pc5/forwarder`: the PS5 Forwarder Format's program (`template/eboot.bin` and
   `sce_module/libc.prx`, <https://github.com/heydemoura/ps5-forwarder-format>, GNU GPL 3.0
   or later), unchanged, which PC5 copies into each home screen tile it makes; its library,
   psfwd, is built into the eboot.
-- The icon and the Home background are made by `art/make-art.py` in that repository, from the pictures beside it;
-  `sce_sys/pic0.dds` and `pic1.dds`, the background as the home screen shows it, by `tools/make-dds.c`.
+- The icon, the Home background and the picture while PC5 starts are made by `art/make-art.py` in that repository,
+  from the pictures beside it; `sce_sys/pic0.dds` and `pic1.dds`, the last two as the home screen shows them, by
+  `tools/make-dds.c`.
 - `pc5/sounds`: the startup sounds to choose from (`art/sounds` in that repository), played
   on the controller's speaker when PC5 is opened.
 

@@ -21,7 +21,7 @@ struct Pc5Matrix {
     Pc5Fonts own;          /* the fonts it was given, freed with it */
     const Pc5Fonts *fonts; /* &own, or the caller's */
     uint32_t *px;          /* the frame */
-    uint32_t *picture;     /* the picture, 1280x720, or NULL: a dark blue fade in its place */
+    uint32_t *picture;     /* the picture, 1280x720, or NULL: a dark gold fade in its place */
     char words[96];        /* "LAUNCHING GAME", in the player's language */
     uint64_t steps;
     int no_fade;           /* shown at once: PC5 showed it before */
@@ -214,8 +214,8 @@ const uint32_t *pc5_matrix_step(Pc5Matrix *m)
         memcpy(m->px, m->picture, n * 4);
     } else {
         for (int y = 0; y < PC5_MATRIX_HEIGHT; y++) {
-            uint32_t b = (uint32_t)(10 + 26 * y / PC5_MATRIX_HEIGHT);
-            for (int x = 0; x < PC5_MATRIX_WIDTH; x++) m->px[(size_t)y * PC5_MATRIX_WIDTH + x] = 0xff000000u | (b / 3) << 8 | b;
+            uint32_t r = (uint32_t)(10 + 26 * y / PC5_MATRIX_HEIGHT);
+            for (int x = 0; x < PC5_MATRIX_WIDTH; x++) m->px[(size_t)y * PC5_MATRIX_WIDTH + x] = 0xff000000u | r << 16 | (r * 3 / 4) << 8 | r / 3;
         }
     }
     /* It fades in over the first half second, unless PC5 showed it before. */
@@ -239,12 +239,12 @@ const uint32_t *pc5_matrix_step(Pc5Matrix *m)
         }
     int alpha = (int)(shown * 255.0f);
     if (m->fonts->atlas)
-        spaced(&c, m->fonts, WORDS_RIGHT, WORDS_Y, pc5_rgba(222, 230, 242, alpha), m->words);
+        spaced(&c, m->fonts, WORDS_RIGHT, WORDS_Y, pc5_rgba(240, 232, 214, alpha), m->words);
 
     /* A circle spinning: a faint ring, and a quarter of it going round once a second. */
     const float pi = 3.14159265f, turn = fmodf(seconds, 1.0f) * 2.0f * pi;
-    pc5_ring(&c, SPIN_X, SPIN_Y, SPIN_R, 3.0f, pc5_rgba(60, 72, 92, alpha * 150 / 255));
-    pc5_arc(&c, SPIN_X, SPIN_Y, SPIN_R, 3.0f, turn, turn + pi / 2.0f, pc5_rgba(38, 150, 255, alpha));
+    pc5_ring(&c, SPIN_X, SPIN_Y, SPIN_R, 3.0f, pc5_rgba(92, 78, 48, alpha * 150 / 255));
+    pc5_arc(&c, SPIN_X, SPIN_Y, SPIN_R, 3.0f, turn, turn + pi / 2.0f, pc5_rgba(245, 192, 74, alpha));
     m->steps++;
     return m->px;
 }

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC5 · Send from phone</title>
+<link rel="icon" href="{{art/web/favicon.jpg}}">
+<meta name="theme-color" content="#0b0a07">
+<style>
+{{title/pc5_web_style.css}}</style>
+</head>
+<body class="qr">
+<header><div class="wrap"><h1><img class="logo" src="{{art/web/logo.png}}" alt="PC5"></h1></div></header>
+<main class="wrap"><h2 id="game"></h2><p class="lead" id="kindname"></p>
+<label class="pick" id="pick"><span class="thumb" id="thumb"></span><span class="grow"><b id="fname"></b><small id="fhelp"></small></span><input id="file" type="file"></label><p class="dim" style="font-size:13px;margin-top:10px">Keep the QR code open on the TV. What the game has now stays until the new file is checked.</p></main><div class="bar"><progress id="progress" max="1" value="0" hidden></progress><p id="status" class="say dim" role="status"></p><div><button class="main" id="send" disabled>Send to PC5</button><button id="cancel" class="main" hidden style="background:var(--up);color:var(--text);border-color:var(--line)">Cancel</button></div></div>
+<script>
+"use strict";
+const PAGE = null;
+{{title/pc5_web_upload.js}}const ready = () => { $("send").disabled = !file; };
+kind = PAGE.kind; $("game").textContent = PAGE.game; $("kindname").textContent = t(KINDS.find(k => k[0] === kind)[1]);
+$("send").onclick = () => { if (file) upload(location.pathname + "/upload" + file.name.slice(file.name.lastIndexOf(".")), end => { end(t("Received. PC5 is validating/importing. Check the TV for the final result."), "good"); $("send").disabled = true; }); };
+pick(null);
+</script>
+</body>
+</html>

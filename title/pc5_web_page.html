@@ -3,90 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PC5</title>
+<title>PC5 Private</title>
+<link rel="icon" href="{{art/web/favicon.jpg}}">
+<meta name="theme-color" content="#0b0a07">
 <style>
-/* Always dark, as PC5 and its phone pages are, whatever the browser's own theme. */
-:root { color-scheme: dark; --bg: #101b30; --card: #192941; --text: #edf4ff; --dim: #b8c9de; --line: #3b5575; --accent: #185f91; --link: #7ab8ff; --bad: #ef6b6b; --good: #6fcf7a; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-header { padding: 18px 16px 6px; max-width: 860px; margin: auto; }
-header h1 { margin: 0; font-size: 24px; }
-header p { margin: 2px 0 0; color: var(--dim); }
-main { max-width: 860px; margin: auto; padding: 8px 16px 40px; }
-section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
-h2 { margin: 0 0 8px; font-size: 18px; }
-.dim { color: var(--dim); }
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-button, .button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-decoration: none; display: inline-block; }
-button.main, .button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
-a { color: var(--link); }
-button:disabled { opacity: .5; cursor: default; }
-input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); min-width: 160px; flex: 1; }
-textarea { width: 100%; min-height: 70px; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
-.game { border-top: 1px solid var(--line); padding: 10px 0; }
-.game:first-of-type { border-top: 0; }
-.game h3 { margin: 0; font-size: 16px; }
-.grow { flex: 1; }
-.links { gap: 14px; margin-top: 6px; }
-.tag { font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; margin-inline-start: 6px; color: var(--dim); }
-textarea, code { direction: ltr; unicode-bidi: isolate; text-align: left; }
-.game h3, .files a, .crumbs { unicode-bidi: plaintext; }
-.tag.bad { color: var(--bad); border-color: var(--bad); }
-[hidden] { display: none !important; }
-#filter { margin: 4px 0 8px; width: 100%; }
-details { margin-top: 6px; }
-summary { cursor: pointer; color: var(--link); }
-progress { width: 100%; height: 10px; }
-.bad { color: var(--bad); }
-.good { color: var(--good); }
-ul { margin: 0; padding-inline-start: 18px; }
-li { margin: 3px 0; overflow-wrap: anywhere; }
-.files { list-style: none; padding: 0; margin: 6px 0; max-height: 360px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
-.files li { margin: 0; padding: 5px 10px; border-top: 1px solid var(--line); display: flex; gap: 10px; }
-.files li:first-child { border-top: 0; }
-.files a { cursor: pointer; }
-.crumbs a { cursor: pointer; }
-textarea.big { min-height: 55vh; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
-</style>
+{{title/pc5_web_style.css}}</style>
 </head>
 <body>
-<header><h1>PC5</h1><p id="status" data-i18n>Asking the console…</p>
-<p class="row links"><a href="https://github.com/bornaradusin/PC5/wiki/Game-compatibility" target="_blank" rel="noopener" data-need="compat" hidden data-i18n>Game compatibility list</a>
-<a href="https://github.com/bornaradusin/PC5/wiki" target="_blank" rel="noopener" data-i18n>Help (wiki)</a>
-<a href="https://github.com/bornaradusin/PC5/issues/new?template=2-pc5.yml" target="_blank" rel="noopener" data-need="reports" hidden data-i18n>Report a problem with PC5</a></p></header>
-<main>
-<section data-need="easy_logs" hidden>
-  <h2 data-i18n>Game logs</h2>
-  <p class="dim" data-i18n>Each game's newest log, kept for seven days.</p>
-  <div id="gamelogs" class="dim" data-i18n>Loading…</div>
+<header><div class="wrap"><h1><img class="logo" src="{{art/web/logo.png}}" alt="PC5"></h1>
+<nav role="tablist">
+<button role="tab" data-tab="games" aria-selected="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7.5" height="16" rx="2"/><rect x="13.5" y="4" width="7.5" height="16" rx="2"/></svg><span data-i18n>Games</span></button>
+<button role="tab" data-tab="send" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/></svg><span data-i18n>Send a game</span></button>
+<button role="tab" data-tab="logs" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9.5 13h6M9.5 17h6"/></svg><span data-i18n>Logs</span></button>
+</nav></div>
+<div class="wrap"><p id="status" data-i18n>Asking the console…</p></div></header>
+<main class="wrap">
+<section class="view" id="v-games">
+  <div class="head"><h2 data-i18n>Games</h2><button class="icon" id="refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg></button></div>
+  <input id="filter" dir="auto" type="search" placeholder="Find a game" data-i18n-placeholder="Find a game" hidden>
+  <div id="games" class="msg dim" data-i18n>Loading…</div>
 </section>
-<section>
-  <h2 data-i18n>Send a game</h2>
-  <p class="dim" data-i18n>Choose a game's folder: it goes to PC5's INSTALL folder, then PC5 asks to install it.</p>
-  <div class="row">
-    <label class="button main"><span data-i18n>Choose a folder</span><input id="folder" type="file" webkitdirectory multiple hidden></label>
-  </div>
-  <p class="dim" data-i18n>A phone that can't choose a folder: type the game's folder name, then choose its files.</p>
-  <p class="dim" data-i18n>A game packed in one .zip (quickest to send): choose it with Choose files, no name needed. PC5 unpacks it, then deletes the zip.</p>
-  <div class="row">
+<section class="view" id="v-send" hidden>
+  <div class="head"><h2 data-i18n>Send a game</h2></div>
+  <div class="col"><div>
+  <div class="drop" id="drop"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18zM12 16.5v-5M9.5 13.5l2.5-2.5 2.5 2.5"/></svg>
+    <p data-i18n>Choose a game's folder: it goes to PC5's INSTALL folder, then PC5 asks to install it.</p>
+    <div class="row"><label class="button main"><span data-i18n>Choose a folder</span><input id="folder" type="file" webkitdirectory multiple hidden></label>
+    <label class="button"><span data-i18n>Choose a .zip</span><input id="zip" type="file" accept=".zip" hidden></label></div>
+    <p class="small" data-i18n>A .zip is the quickest to send: PC5 unpacks it, then deletes the zip.</p></div>
+  <div class="card" id="going" hidden><div class="pct" id="pct">0%</div><p id="sending" class="dim"></p><progress id="progress" value="0" max="1"></progress></div></div>
+  <div class="card" style="padding-block:0"><details style="border:0"><summary data-i18n>My phone can't choose a folder</summary>
+    <p class="dim" data-i18n>A phone that can't choose a folder: type the game's folder name, then choose its files.</p>
     <input id="name" dir="auto" type="text" placeholder="The game's folder name" data-i18n-placeholder="The game's folder name">
-    <label class="button"><span data-i18n>Choose files</span><input id="files" type="file" multiple hidden></label>
-  </div>
-  <p id="sending" class="dim"></p>
-  <progress id="progress" value="0" max="1" hidden></progress>
+    <label class="button"><span data-i18n>Choose files</span><input id="files" type="file" multiple hidden></label></details></div></div>
 </section>
-<section>
-  <div class="row"><h2 class="grow" data-i18n>Games</h2><button id="refresh" data-i18n>Refresh</button></div>
-  <input id="filter" dir="auto" type="text" placeholder="Find a game" data-i18n-placeholder="Find a game" hidden>
-  <div id="games" class="dim" data-i18n>Loading…</div>
+<section class="view" id="v-logs" hidden>
+  <div class="head"><h2 data-i18n>Game logs</h2></div>
+  <div class="col"><p class="dim" data-need="easy_logs" hidden data-i18n>Each game's newest log, kept for seven days.</p>
+  <div class="card" style="padding-block:4px" data-need="easy_logs" hidden><div id="gamelogs" class="dim" data-i18n>Loading…</div></div>
+  <div class="card" style="padding-block:0"><details style="border:0"><summary data-i18n>Every log PC5 keeps</summary>
+    <p class="dim" data-need="reports" hidden data-i18n>Attach one to an issue on GitHub when a game has a problem: a game's <b>Report a problem</b> above
+    downloads its newest log and opens GitHub's form with the game, PC5 and its settings filled in.</p>
+    <ul id="logs"><li class="dim" data-i18n>Loading…</li></ul></details></div></div>
 </section>
-<section>
-  <h2 data-i18n>Logs</h2>
-  <p class="dim" data-need="reports" hidden data-i18n>Attach one to an issue on GitHub when a game has a problem: a game's <b>Report a problem</b> above
-  downloads its newest log and opens GitHub's form with the game, PC5 and its settings filled in.</p>
-  <ul id="logs"><li class="dim" data-i18n>Loading…</li></ul>
-</section>
+<footer class="row"><a href="https://github.com/bornaradusin/PC5/wiki" target="_blank" rel="noopener" data-i18n>Help (wiki)</a>
+<a href="https://github.com/bornaradusin/PC5/wiki/Game-compatibility" target="_blank" rel="noopener" data-need="compat" hidden data-i18n>Game compatibility list</a>
+<a href="https://github.com/bornaradusin/PC5/issues/new?template=2-pc5.yml" target="_blank" rel="noopener" data-need="reports" hidden data-i18n>Report a problem with PC5</a></footer>
 </main>
+<div id="shade"></div><aside id="panel" role="dialog" aria-modal="true" aria-label="Game" tabindex="-1"></aside>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -135,7 +99,7 @@ async function status() {
   try {
     const s = await json("api/status");
     let line = tf("PC5 %s · %s free on the console", s.version, size(s.free));
-    if (s.install) line += tf(" · INSTALL folder: %s free", size(s.install_free));
+    if (s.install && s.install_free !== s.free) line += tf(" · INSTALL folder: %s free", size(s.install_free));
     $("status").textContent = line;
     for (const e of document.querySelectorAll("[data-need]")) e.hidden = !s[e.dataset.need];
   } catch (e) { $("status").textContent = tf("The console didn't answer: %s", e.message); }
@@ -160,6 +124,8 @@ function identity(game) {
       said.textContent = input.value.trim() ? t("Saved: its cover, background and details are fetched again when PC5 opens.")
                                             : t("Cleared: PC5 reads the game's folder again.");
       said.className = "good";
+      game.steam_appid = input.value.trim();
+      if (game.steam_appid) game.identity_source = "you";
     } catch (e) { said.textContent = tf("Not saved: %s", e.message); said.className = "bad"; }
     save.disabled = false;
   };
@@ -174,7 +140,7 @@ function identity(game) {
 function editor(game, kind, label, help) {
   const box = el("details", {}, el("summary", { text: label }));
   const area = el("textarea", { spellcheck: "false" });
-  area.value = game[kind];
+  area.value = area.dataset.saved = game[kind];
   const said = el("span", { class: "dim" });
   const save = el("button", { text: t("Save") });
   save.onclick = async () => {
@@ -185,6 +151,7 @@ function editor(game, kind, label, help) {
       if (!r.ok) throw new Error(await r.text());
       said.textContent = t("Saved: used at the game's next start.");
       said.className = "good";
+      game[kind] = area.dataset.saved = area.value;
     } catch (e) { said.textContent = tf("Not saved: %s", e.message); said.className = "bad"; }
     save.disabled = false;
   };
@@ -293,79 +260,107 @@ function files(game) {
   return box;
 }
 
+/* The three tabs, and the game opened in the panel: the phone's Back closes it. */
+function tab(name) {
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", b.dataset.tab === name);
+  for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== "v-" + name;
+  scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => tab(b.dataset.tab);
+let opened = null;
+function hide() {
+  document.body.classList.remove("open");
+  if (opened) { opened.removeAttribute("aria-current"); opened.focus({ preventScroll: true }); opened = null; }
+}
+const shut = () => { if (!opened) return; if (history.state && history.state.game) history.back(); else hide(); };
+addEventListener("popstate", hide);
+addEventListener("keydown", e => { if (e.key === "Escape") shut(); });
+$("shade").onclick = shut;
+const SAVE = '<svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>', CLOSE = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+/* Its cover, or its first letter where it has none. */
+function art(g) {
+  const box = el("span", { class: "art", "aria-hidden": "true", text: g.title.slice(0, 1) });
+  const img = el("img", { alt: "", loading: "lazy", src: "api/games/" + encodeURIComponent(g.id) + "/cover" });
+  img.onerror = () => img.remove();
+  box.append(img);
+  return box;
+}
+/* Text typed in the panel and not saved yet. */
+const unsaved = () => [...$("panel").querySelectorAll("textarea")].some(a => a.value !== a.dataset.saved);
+function show(g, from) {
+  const p = $("panel");
+  const again = unsaved() && p.dataset.game === g.id;   /* closed by mistake: as it was left */
+  if (!again && unsaved() && !confirm(t("Close without saving the changes?"))) return;
+  if (!again) fill(p, g);
+  opened = from; from.setAttribute("aria-current", "true");
+  document.body.classList.add("open"); history.pushState({ game: g.id }, ""); p.focus({ preventScroll: true });
+}
+function fill(p, g) {
+  const close = el("button", { class: "icon", "aria-label": t("Close") });
+  close.innerHTML = CLOSE; close.onclick = shut;
+  p.textContent = ""; p.dataset.game = g.id;
+  p.append(el("div", { class: "top" }, art(g), el("div", { class: "grow" }, el("h2", { text: g.title }), el("p", { class: "dim" }, el("bdi", { text: g.detail + (g.folder && g.folder !== g.title ? " · " + g.folder : "") }))), close));
+  if (!g.playable && g.problem) p.append(el("p", { class: "bad", text: g.problem, style: "margin-bottom:14px" }));
+  if (g.settings) p.append(el("p", { class: "dim", text: tf("Settings: %s", g.settings), style: "margin-bottom:16px;font-size:14px" }));
+  const row = el("div", { class: "row acts" }), logUrl = "api/games/" + encodeURIComponent(g.id) + "/log";
+  if (g.log) {
+    const a = el("a", { class: "button main", href: logUrl });
+    a.innerHTML = SAVE; a.append(el("span", { text: t("Newest log") })); row.append(a);
+  }
+  if (g.report) {
+    const report = el("a", { class: "button", href: g.report, target: "_blank", rel: "noopener", text: t("Report a problem") });
+    report.title = t("Downloads the newest log and opens GitHub's form, filled in: attach the log there.");
+    report.onclick = () => { const a = el("a", { href: logUrl, download: "" }); document.body.append(a); a.click(); a.remove(); };
+    row.append(report);
+  }
+  if (g.works) {
+    const works = el("a", { class: "button", href: g.works, target: "_blank", rel: "noopener", text: t("Report it works") });
+    works.title = t("Opens GitHub's game compatibility form, filled in: say how well it runs there, then post it.");
+    row.append(works);
+  }
+  if (row.childNodes.length) p.append(row);
+  if (g.editable) p.append(editor(g, "launch", t("Launch options (launch.txt)"), t("The first line that isn't empty or a comment (# or ;) is added to the program's command line.")));
+  p.append(files(g), identity(g),
+           editor(g, "env", t("Environment variables (env.txt)"), t("One NAME=value a line, set before the game starts.")),
+           editor(g, "debug", t("Extra logging (winedebug.txt)"), t("Only when an issue asks for it, for example err+all,+seh. Empty it afterwards: it slows the game down.")));
+  p.scrollTop = 0;
+}
 async function games() {
   const box = $("games");
   try {
     const list = await json("api/games");
     gameLogs(list);
-    box.textContent = "";
-    box.className = "";
-    if (!list.length) box.append(el("p", { class: "dim", text: t("No games yet.") }));
+    box.textContent = ""; box.className = "";
+    if (!list.length) { box.className = "msg dim"; box.textContent = t("No games yet."); }
     for (const g of list) {
-      const title = el("h3", { text: g.title });
-      if (g.usb) title.append(el("span", { class: "tag", text: t("USB drive") }));
-      if (!g.playable) title.append(el("span", { class: "tag bad", text: t("can't start") }));
-      const item = el("div", { class: "game" }, title,
-                      el("div", { class: "dim", text: g.detail + (g.folder ? " · " + g.folder : "") }));
+      const a = art(g), item = el("button", { class: "tile" }, a, el("b", { text: g.title }));
+      if (!g.playable) a.append(el("span", { class: "flag bad", text: t("can't start") }));
+      else if (g.usb) a.append(el("span", { class: "flag", text: t("USB drive") }));
       item.dataset.name = (g.title + " " + g.folder).toLowerCase();
-      if (!g.playable && g.problem) item.append(el("div", { class: "bad", text: g.problem }));
-      if (g.settings) item.append(el("div", { class: "dim", text: tf("Settings: %s", g.settings) }));
-      const row = el("div", { class: "row" });
-      const logUrl = "api/games/" + encodeURIComponent(g.id) + "/log";
-      if (g.log) row.append(el("a", { class: "button", href: logUrl, text: t("Newest log") }));
-      if (g.report) {
-        const report = el("a", { class: "button main", href: g.report, target: "_blank", rel: "noopener", text: t("Report a problem") });
-        report.title = t("Downloads the newest log and opens GitHub's form, filled in: attach the log there.");
-        report.onclick = () => { const a = el("a", { href: logUrl, download: "" }); document.body.append(a); a.click(); a.remove(); };
-        row.append(report);
-      }
-      if (g.works) {
-        const works = el("a", { class: "button", href: g.works, target: "_blank", rel: "noopener", text: t("Report it works") });
-        works.title = t("Opens GitHub's game compatibility form, filled in: say how well it runs there, then post it.");
-        row.append(works);
-      }
-      if (row.childNodes.length) item.append(row);
-      if (g.editable) {
-        item.append(editor(g, "launch", t("Launch options (launch.txt)"),
-                           t("The first line that isn't empty or a comment (# or ;) is added to the program's command line.")));
-      }
-      item.append(identity(g));
-      item.append(files(g));
-      item.append(editor(g, "env", t("Environment variables (env.txt)"), t("One NAME=value a line, set before the game starts.")));
-      item.append(editor(g, "debug", t("Extra logging (winedebug.txt)"),
-                         t("Only when an issue asks for it, for example err+all,+seh. Empty it afterwards: it slows the game down.")));
+      item.onclick = () => show(g, item);
       box.append(item);
     }
     $("filter").hidden = list.length < 6;
     filter();
-  } catch (e) {
-    box.textContent = tf("The games didn't load: %s", e.message); box.className = "bad";
-    $("gamelogs").textContent = box.textContent;
-  }
+  } catch (e) { box.textContent = tf("The games didn't load: %s", e.message); box.className = "msg bad"; $("gamelogs").textContent = box.textContent; }
 }
-
-/* A Download button for each game that has a log, the newest first. */
+/* A game each, the newest log first. */
 function gameLogs(list) {
   const box = $("gamelogs");
-  box.textContent = "";
-  box.className = "";
+  box.textContent = ""; box.className = "";
   const when = name => (/^(?:issue|log)-(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)/.exec(name) || []).slice(1);
-  const kept = list.filter(g => g.log).map(g => ({ g, at: when(g.log_name) }));
-  kept.sort((a, b) => b.at.join("").localeCompare(a.at.join("")));
-  if (!kept.length) box.append(el("p", { class: "dim", text: t("No logs yet. Play a game, close it, then open PC5 again.") }));
+  const kept = list.filter(g => g.log).map(g => ({ g, at: when(g.log_name) })).sort((a, b) => b.at.join("").localeCompare(a.at.join("")));
+  if (!kept.length) box.append(el("p", { class: "dim", style: "padding:14px 0", text: t("No logs yet. Play a game, close it, then open PC5 again.") }));
   for (const { g, at } of kept) {
-    const bad = g.log_name.startsWith("issue-");
-    const about = el("div", { class: "grow" }, el("h3", { text: g.title }),
-                     el("span", { class: "dim", text: at.length ? at[0] + " " + at[1] + ":" + at[2] : "" }),
-                     el("span", { class: bad ? "tag bad" : "tag", text: bad ? t("had a problem") : t("ran fine") }));
-    box.append(el("div", { class: "game row" }, about,
-                  el("a", { class: "button main", href: "api/games/" + encodeURIComponent(g.id) + "/log", text: t("Download") })));
+    const bad = g.log_name.startsWith("issue-"), get = el("a", { class: "button icon", href: "api/games/" + encodeURIComponent(g.id) + "/log", "aria-label": t("Download") + " " + g.title });
+    get.innerHTML = SAVE;
+    box.append(el("div", { class: "log" }, art(g), el("div", { class: "grow" }, el("h3", { text: g.title }),
+      el("span", { class: "state " + (bad ? "bad" : "good"), text: bad ? t("had a problem") : t("ran fine") }), el("span", { class: "dim", text: at.length ? " · " + new Date(at[0] + "T" + at[1] + ":" + at[2]).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "" })), get));
   }
 }
-
 function filter() {
   const words = $("filter").value.trim().toLowerCase();
-  for (const item of document.querySelectorAll("#games .game")) item.hidden = !!words && !item.dataset.name.includes(words);
+  for (const item of document.querySelectorAll("#games .tile")) item.hidden = !!words && !item.dataset.name.includes(words);
 }
 
 async function logs() {
@@ -410,10 +405,10 @@ async function send(files, named) {
   const sent = new Array(list.length).fill(0), requests = new Set();
   let done = 0, next = 0, stopped = null;
   const bar = $("progress"), said = $("sending");
-  bar.hidden = false;
+  $("going").hidden = false;
   bar.value = 0;
   said.className = "dim";
-  const progress = (i, n) => { done += n - sent[i]; sent[i] = n; bar.value = done / total; };
+  const progress = (i, n) => { done += n - sent[i]; sent[i] = n; bar.value = done / total; $("pct").textContent = Math.floor(100 * done / total) + "%"; };
   async function sender() {
     while (!stopped && next < list.length) {
       const i = next++, f = list[i];
@@ -450,9 +445,15 @@ $("files").onchange = e => {
   else if (!named || /[\\\/]|^\.\.?$/.test(named)) {
     $("sending").textContent = t("Type the game's folder name first (no / or \\).");
     $("sending").className = "bad";
+    $("going").hidden = false;
+    $("pct").textContent = "";
   } else send(e.target.files, named);
   e.target.value = "";
 };
+$("zip").onchange = e => { send(e.target.files, ""); e.target.value = ""; };
+/* A .zip dropped on the box from a computer. */
+for (const k of ["dragover", "dragleave", "drop"]) $("drop").addEventListener(k, e => { e.preventDefault(); $("drop").classList.toggle("over", k === "dragover"); });
+$("drop").addEventListener("drop", e => { const one = e.dataTransfer.files; if (one.length === 1 && /\.zip$/i.test(one[0].name)) send(one, ""); });
 $("filter").oninput = filter;
 $("refresh").onclick = () => { status(); games(); logs(); };
 /* The language first, so what the console sends is shown in it too. */
@@ -460,7 +461,11 @@ fetch("lang.json", { cache: "no-store" }).then(r => r.ok ? r.json() : {}).then(d
   strings = d.strings || {};
   if (d.lang) document.documentElement.lang = d.lang;
   document.documentElement.dir = d.lang === "ar" ? "rtl" : "ltr";
-}).catch(() => {}).finally(() => { translate(); status(); games(); logs(); });
+}).catch(() => {}).finally(() => {
+  translate();
+  $("refresh").title = t("Refresh");
+  $("refresh").setAttribute("aria-label", t("Refresh"));
+  status(); games(); logs(); });
 </script>
 </body>
 </html>

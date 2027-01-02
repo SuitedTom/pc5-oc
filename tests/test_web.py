@@ -3,11 +3,13 @@
 against web-serve (tests/pc5_ftp_host.c), on a copy of the library tests/test_pc5.c installed.
 Usage: test_web.py <web-serve> <work dir> <prospero-win root with games>."""
 import base64
+import concurrent.futures
 import glob
 import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -51,6 +53,21 @@ def request(base, path, method="GET", body=None, auth=None):
             return r.status, r.read(), r.headers
     except urllib.error.HTTPError as e:
         return e.code, e.read(), e.headers
+
+
+def keep_cover(root, game, color, width=480, height=720):
+    """A cover as PC5 keeps it for a game (pc5_cover_save): "PC5D", its size, a tint, its pixels."""
+    folder = os.path.join(root, "prefixes", game, "pc5")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "cover.bin"), "wb") as f:
+        f.write(b"PC5D" + struct.pack("<III", width, height, 0) + struct.pack("<I", color) * (width * height))
+
+
+def is_cover(body, headers):
+    """A JPEG of 320x480: its start, its end, and its size in the frame header."""
+    at = body.find(b"\xff\xc0")
+    return (headers["Content-Type"] == "image/jpeg" and body[:2] == b"\xff\xd8" and body[-2:] == b"\xff\xd9" and
+            at > 0 and struct.unpack(">HH", body[at + 5:at + 9]) == (480, 320))
 
 
 def raw(port, data):
@@ -137,6 +154,39 @@ def main():
         assert status == 200 and open(env).read() == "DXVK_HUD=fps\n", status
         status, body, _ = request(server.base, "api/games/%s/env" % game["id"], "PUT", b"x" * (64 * 1024 + 1))
         assert status == 413 and open(env).read() == "DXVK_HUD=fps\n", status
+        # Its cover for the page's tile: none kept, one kept, and one cut short.
+        cover = "api/games/%s/cover" % game["id"]
+        kept = os.path.join(root, "prefixes", game["id"], "pc5", "cover.bin")
+        before = open(kept, "rb").read() if os.path.exists(kept) else None
+        if before is not None:
+            os.unlink(kept)
+        assert request(server.base, cover)[0] == 404
+        keep_cover(root, game["id"], 0xffd99a1c)
+        status, body, headers = request(server.base, cover)
+        assert status == 200 and is_cover(body, headers), (status, headers)
+        assert request(server.base, cover + "?2")[1] == body
+        # As a page asks for its games' covers, six at the same moment: none goes missing.
+        for _ in range(150):
+            socks = [socket.create_connection(("127.0.0.1", server.port), timeout=10) for _ in range(6)]
+            time.sleep(.004)
+            for s in socks:
+                s.sendall(b"GET /" + cover.encode() + b" HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            for s in socks:
+                with s:
+                    answer = s.makefile("rb").read()
+                assert answer.startswith(b"HTTP/1.1 200 ") and answer.endswith(body), answer[:300]
+        # More at once than PC5 keeps connections for (a phone and a PC opening the page): each has its turn.
+        with concurrent.futures.ThreadPoolExecutor(20) as pool:
+            assert all(r[0] == 200 and r[1] == body for r in pool.map(lambda _: request(server.base, cover), range(100)))
+        assert request(server.base, cover, "PUT", b"x")[0] == 405
+        os.truncate(kept, 5000)
+        assert request(server.base, cover)[0] == 404
+        assert request(server.base, "api/games/no-such-game/cover")[0] == 404
+        os.unlink(kept)
+        if before is not None:
+            with open(kept, "wb") as f:
+                f.write(before)
+        checks += 8
         # Extra logging for a report: the game's pc5/winedebug.txt.
         status, body, _ = request(server.base, "api/games/%s/debug" % game["id"], "PUT", b"err+all,+seh\n")
         debug = os.path.join(root, "prefixes", game["id"], "pc5", "winedebug.txt")
@@ -336,6 +386,17 @@ def main():
         assert request(server.base, "phone/" + manager.split("/")[1])[0] == 404
         assert request(server.base, manager + "/api/logs")[0] == 404
         assert request(server.base, manager + "/upload/../0.png", "PUT", b"x")[0] == 400
+        # Its covers, for the page's list of games: the link opens them, nothing else of a game.
+        keep_cover(root, available[0]["id"], 0xffd99a1c)
+        status, body, headers = request(server.base, manager + "/cover/" + game)
+        assert status == 200 and is_cover(body, headers), (status, headers)
+        assert request(server.base, manager + "/cover/..")[0] == 400
+        assert request(server.base, manager + "/cover/%2e%2e%2f" + game)[0] == 400
+        assert request(server.base, manager + "/cover/no-such-game")[0] == 404
+        assert request(server.base, manager + "/cover/" + game, "PUT", b"x")[0] == 404
+        assert request(server.base, "appearance/" + "0" * 32 + "/cover/" + game)[0] == 404
+        assert request(server.base, "api/games/%s/cover" % game, auth=("kevin", "pass word"))[0] == 404
+        checks += 7
         # A second connection cannot change the target of a streaming upload.
         partial = manager + "/upload/" + game + "/0.png"
         sock = socket.create_connection(("127.0.0.1", server.port), timeout=5)
