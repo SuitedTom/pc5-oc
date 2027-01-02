@@ -2,13 +2,21 @@
 
 <p align="center"><img src="art/icon0.png" width="200" alt="PC5's icon"></p>
 
-An experimental version of [PC5](https://github.com/bornaradusin/PC5), a launcher for your own PC
-games on a PS5 that runs homebrew. Changes are tried out here, so expect things to break. The app
-is `PPSA99018`, shown as **PC5 Private**.
+My own version of [PC5](https://github.com/bornaradusin/PC5), a launcher for your own PC games on a
+PS5 that runs homebrew. I change it the way I want and try new things in it. The app is
+`PPSA99018`, shown as **PC5 Private**.
 
 > [!IMPORTANT]
-> **I highly recommend using the [original PC5](https://github.com/bornaradusin/PC5) instead.**
-> It is the maintained version. This one is only for my experiments.
+> This is a personal project, so expect things to break.
+>
+> **If you want to contribute or show support, please do it for the
+> [original PC5](https://github.com/bornaradusin/PC5) instead**
+> ([how to help](https://github.com/bornaradusin/PC5/blob/main/CONTRIBUTING.md)). It is the
+> maintained version, and the one to use if you just want to play your games.
+
+## Guides
+
+Step-by-step guides for things you can do with PC5 Private are in [guides](guides/README.md).
 
 ## Next to PC5
 
@@ -18,9 +26,11 @@ INSTALL folder.
 
 ## Install
 
-1. **Actions** > **Build** > **Run workflow**. A first build takes a few hours.
-2. Download `PPSA99018.zip` from **Releases**.
-3. Unzip it and copy the `PPSA99018` folder to the console like any homebrew app.
+1. Download `PPSA99018.zip` from the newest build on the
+   [Releases](https://github.com/SuitedTom/pc5-oc/releases) page.
+2. Unzip it and copy the `PPSA99018` folder to the console like any homebrew app.
+
+To update, replace the folder on the console with the new one. Your games and saves are kept.
 
 ## Play
 
@@ -38,9 +48,12 @@ A game's log appears once you have closed it and PC5 is open again. Logs are kep
 The web page works only while PC5 is open. Anyone on your network can open it, and send files to
 the console, unless you set a username and password in **Settings** > **Network**.
 
-## Building on a PC
+## Build it yourself
 
-On Debian 13 or Ubuntu 24.04 (x86-64), as root:
+**On GitHub:** in your own fork, **Actions** > **Build** > **Run workflow**. A first build takes a
+few hours. The app is then on your fork's Releases page.
+
+**On a PC** with Debian 13 or Ubuntu 24.04 (x86-64), as root:
 
 ```sh
 apt-get install -y $(cat tools/packages.txt)
@@ -53,8 +66,9 @@ The app comes out as `release/PPSA99018.zip`. `tests/test.sh` runs the host chec
 ## How it is made
 
 - `title/`: PC5's own code, plain C built into prospero-win's title.
-- `patches/`: patches to prospero-win and its Wine, DXVK, RADV, Zink and VKD3D-Proton.
+- `patches/`: patches to prospero-win and its Wine, DXVK, RADV, Zink, VKD3D-Proton and Wine Mono.
 - `tools/`: the build. `lang/`: translations.
+- `guides/`: how to set things up. `docs/`: how parts of it work.
 
 ## Credits and licence
 
