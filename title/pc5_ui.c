@@ -822,9 +822,9 @@ struct Pc5Ui {
     /* The Library tab: its lists (LISTS_*) of library indexes, the list and place chosen. */
     int lists[LISTS][PC5_MAX_GAMES], list_count[LISTS], list_at, list_item[LISTS];
     uint8_t favourite[PC5_MAX_GAMES];   /* prefixes/<prefix>/pc5/favourite.txt is there; read with the library */
-    /* PC5's pictures (the app's pc5/ui/: logo.png, controller.png, hero.png, cover.png), each
+    /* PC5's pictures (the app's pc5/ui/: logo.png, hero.jpg, cover.jpg), each
      * left empty when there is none: drawn instead. */
-    Pc5Image art_logo, art_controller, art_hero, art_cover, art_boot, art_boot_chevron, art_boot_off;
+    Pc5Image art_logo, art_hero, art_cover, art_boot, art_boot_chevron, art_boot_off;
     Pc5Image art_icons[12];        /* ICON_*: the buttons and marks (pc5/ui/btn-*.png, icon-*.png) */
     int hero_backdrop;             /* the backdrop is PC5's own picture (art_hero), not the glow */
     uint64_t boot_at;              /* the first frame's time, for the logo as PC5 opens (config.boot) */
@@ -1221,12 +1221,12 @@ enum { ICON_CROSS, ICON_CIRCLE, ICON_TRIANGLE, ICON_SQUARE, ICON_L1, ICON_R1, IC
 
 static void load_art(Pc5Ui *ui, const char *fonts)
 {
-    enum { BOOT = 4, OWN = 7 };   /* where the opening's pictures start, and the icons */
-    static const char *const names[] = { "logo.png", "controller.png", "hero.jpg", "cover.jpg", "boot.jpg", "boot-chevron.jpg", "boot-off.jpg",
+    enum { BOOT = 3, OWN = 6 };   /* where the opening's pictures start, and the icons */
+    static const char *const names[] = { "logo.png", "hero.jpg", "cover.jpg", "boot.jpg", "boot-chevron.jpg", "boot-off.jpg",
                                          "btn-cross.png", "btn-circle.png", "btn-triangle.png", "btn-square.png",
                                          "btn-l1.png", "btn-r1.png", "btn-r3.png", "btn-options.png", "icon-star.png",
                                          "icon-usb.png", "icon-warning.png", "icon-gear.png" };
-    Pc5Image *images[OWN + ICONS] = { &ui->art_logo, &ui->art_controller, &ui->art_hero, &ui->art_cover, &ui->art_boot,
+    Pc5Image *images[OWN + ICONS] = { &ui->art_logo, &ui->art_hero, &ui->art_cover, &ui->art_boot,
                                       &ui->art_boot_chevron, &ui->art_boot_off };
     for (int i = 0; i < ICONS; i++) images[OWN + i] = &ui->art_icons[i];
     char dir[PC5_PATH], path[PC5_PATH];
@@ -1436,7 +1436,6 @@ void pc5_ui_destroy(Pc5Ui *ui)
     pc5_free(ui->bg);
     pc5_free(ui->bg_old);
     pc5_image_free(&ui->art_logo);
-    pc5_image_free(&ui->art_controller);
     pc5_image_free(&ui->art_hero);
     pc5_image_free(&ui->art_cover);
     pc5_image_free(&ui->art_boot);
@@ -7751,14 +7750,14 @@ static int tab_shown(const Pc5Ui *ui)
     return ui->tab;
 }
 
-/* The top: PC5's logo, the tabs, the controller and the clock. */
+/* The top: PC5's logo (a Private's chevron over it), the tabs and the clock. */
 static void top_bar(Pc5Ui *ui, Pc5Canvas *c)
 {
     int chosen = tab_shown(ui), x;
     if (ui->art_logo.px) {
-        float h = 44, w = (float)ui->art_logo.w * h / (float)ui->art_logo.h;
-        pc5_draw_image(c, &ui->art_logo, left_edge(c) - 6, 49, w, h, 256);
-        x = left_edge(c) - 6 + (int)w + 30;
+        float h = 66, w = (float)ui->art_logo.w * h / (float)ui->art_logo.h;
+        pc5_draw_image(c, &ui->art_logo, left_edge(c), 36, w, h, 256);
+        x = left_edge(c) + (int)w + 30;
     } else {
         x = left_edge(c) + rtl_wordmark(c, &ui->fonts, PC5_FACE_HEAD, left_edge(c), 86, C_TEXT, C_ACCENT) + 34;
     }
@@ -7776,12 +7775,7 @@ static void top_bar(Pc5Ui *ui, Pc5Canvas *c)
         pc5_text(c, &ui->fonts, PC5_FACE_LABEL, x + 35, 81, i == chosen ? C_TEXT : 0xe6e3e7efu, name, 0, 0);
         x += w + 8;
     }
-    int cw = ui->clock[0] ? pc5_text_width(&ui->fonts, PC5_FACE_LABEL, ui->clock) : 0;
     if (ui->clock[0]) pc5_text(c, &ui->fonts, PC5_FACE_LABEL, right_edge(c), 82, C_TEXT, ui->clock, 0, 2);
-    if (ui->art_controller.px) {
-        float h = 36, w = (float)ui->art_controller.w * h / (float)ui->art_controller.h;
-        pc5_draw_image(c, &ui->art_controller, right_edge(c) - cw - 28 - w, 53, w, h, 256);
-    }
 }
 
 /* Hints from the right edge leftwards (so they end at right_edge). */
